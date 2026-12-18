@@ -1,6 +1,6 @@
 -- ============================================================
 -- OrbixAPI — Demo Database Seed
--- Run once in Railway → demo Postgres → Query tab
+-- Seeded automatically into the bundled demo database on first start.
 -- Creates 4 realistic tables with sample data
 -- ============================================================
 

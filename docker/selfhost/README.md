@@ -151,12 +151,12 @@ If `redis-cli ping` returns `PONG` but the API still serves with no
 `X-Cache: HIT` header, the issue is upstream — usually no scheduled job
 exists for that API yet. Create one from the generator page.
 
-## How this differs from the Railway/SaaS image
+## How this differs from the hosted image
 
 | Aspect              | `Dockerfile` (SaaS) | `Dockerfile.selfhost`            |
 |---------------------|---------------------|----------------------------------|
-| Postgres            | External (Railway)  | Bundled in container              |
-| Redis               | External (Railway)  | Bundled in container (ephemeral)  |
+| Postgres            | External (managed)  | Bundled in container              |
+| Redis               | External (managed)  | Bundled in container (ephemeral)  |
 | Process supervisor  | None (uvicorn=PID1) | `supervisord` (manages 3 procs)   |
 | Image size          | ~250 MB             | ~510 MB                           |
 | First-boot init     | None                | initdb + schema.sql               |

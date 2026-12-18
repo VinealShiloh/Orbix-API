@@ -40,7 +40,7 @@ END$$;
 -- ─── Grants ─────────────────────────────────────────────────
 -- Connect + use schema + CRUD on every existing table.
 -- GRANT CONNECT uses current_database() so the migration is portable across
--- environments (local DB is "Orbix"; Railway is "railway"; CI might be
+-- environments (the DB name differs between local, hosted and CI; CI might be
 -- "postgres"). Hardcoding the name broke the original version.
 -- NOTE: using quote_ident + string concat (not format with percent-I) because
 -- psycopg2 scans for percent chars even on raw exec_driver_sql calls.

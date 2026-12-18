@@ -18,7 +18,7 @@ class PostgreSQLDriver(SQLDriver):
     def build_connection_url(self, host, port, database, username, password):
         from urllib.parse import quote_plus
         base = f"postgresql://{quote_plus(str(username))}:{quote_plus(str(password))}@{host}:{port}/{database}"
-        # Railway (and most managed Postgres) require SSL. Add sslmode=require
+        # Most managed Postgres services require SSL. Add sslmode=require
         # only when connecting to a remote host — skip for localhost/127.x dev DBs.
         if host not in ("localhost", "127.0.0.1", "::1"):
             base += "?sslmode=require"

@@ -2,7 +2,7 @@
 -- Migration 004 — Add plan column to users
 -- Run on existing installs:
 --   psql $DATABASE_URL -f migrations/004_add_plan_column.sql
--- Railway: paste in the Postgres Query tab
+-- Applied automatically at boot; see migrations/MIGRATIONS.md
 -- ============================================================
 
 ALTER TABLE users

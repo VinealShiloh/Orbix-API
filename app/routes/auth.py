@@ -45,7 +45,7 @@ _RESEND_WINDOW = 15 * 60   # seconds
 def _get_client_ip(request: Request) -> str:
     """
     Return the real client IP, honoring X-Forwarded-For from trusted proxies
-    (Railway, nginx, etc.).  Always takes the FIRST (leftmost) value — that's
+    (nginx, Caddy, a PaaS router).  Always takes the FIRST (leftmost) value — that's
     the original client before any intermediate proxies added themselves.
 
     Requires uvicorn to be started with --proxy-headers so Starlette populates

@@ -44,7 +44,7 @@ class CsrfMiddleware(BaseHTTPMiddleware):
 
     State-mutating methods (POST, PUT, PATCH, DELETE) must originate from the
     same host as the server.  We compare Origin/Referer against the Host header
-    so this works on any domain (localhost, Railway, custom domain) without
+    so this works on any domain (localhost, a PaaS host, a custom domain) without
     extra config — no more ALLOWED_ORIGINS false-positives.
 
     Exempted paths (prefix-matched):
@@ -62,7 +62,7 @@ class CsrfMiddleware(BaseHTTPMiddleware):
         if request.method in self._GUARDED_METHODS:
             path = request.url.path
             if not any(path.startswith(p) for p in self._EXEMPT_PREFIXES):
-                # Server's own host (e.g. "orbixapi.com" or "localhost:8000")
+                # Server's own host (e.g. "api.example.com" or "localhost:8000")
                 server_host = request.headers.get("host", "")
 
                 def same_host(url_str: str) -> bool:
@@ -99,7 +99,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        # HSTS — only on HTTPS; Railway/production handles TLS termination
+        # HSTS — only on HTTPS; the reverse proxy in front handles TLS termination
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         # CSP: block inline scripts except trusted CDNs (Tailwind, Google Fonts, Material Icons)
         response.headers["Content-Security-Policy"] = (
@@ -350,7 +350,7 @@ async def favicon():
 @app.get("/health")
 async def health_check():
     """
-    Health check endpoint — used by Railway, Docker HEALTHCHECK, load balancers.
+    Health check endpoint — used by Docker HEALTHCHECK, load balancers, PaaS hosts.
     Always returns 200 so the container is never killed by a DB blip.
     DB status is reported in the body for observability.
     """

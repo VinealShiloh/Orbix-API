@@ -104,7 +104,7 @@ def _validate_host(host: str) -> tuple[bool, str]:
             if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast:
                 return False, f"Host '{host}' resolves to a private/internal address and cannot be used."
     except socket.gaierror:
-        # Unresolvable hostname — block it. Internal Docker/Railway hostnames
+        # Unresolvable hostname — block it. Internal Docker/PaaS hostnames
         # that don't resolve from the public internet must not bypass SSRF checks.
         return False, f"Host '{host}' could not be resolved. Verify the hostname is correct."
     except Exception:

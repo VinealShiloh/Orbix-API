@@ -103,20 +103,20 @@ class Settings(BaseSettings):
 
     # Email (Resend.com — https://resend.com/api-keys)
     resend_api_key: str = Field(default="")
-    from_email: str = Field(default="noreply@mail.orbixapi.com")  # all transactional emails
-    from_email_info: str = Field(default="info@mail.orbixapi.com") # reserved for future use
+    from_email: str = Field(default="")   # all transactional emails; must be set to send
+    from_email_info: str = Field(default="")  # reserved for future use
 
     # Demo Database (optional — leave blank to disable auto-connect on signup)
     demo_db_host: str = Field(default="")
     demo_db_port: int = Field(default=5432)
-    demo_db_name: str = Field(default="railway")
+    demo_db_name: str = Field(default="demo")
     demo_db_user: str = Field(default="")
     demo_db_password: str = Field(default="")
 
     # ─── Redis (snapshot cache for scheduled queries) ────────────────────────
-    # Railway injects REDIS_URL automatically when a Redis service is
+    # Most PaaS hosts inject REDIS_URL automatically when a Redis service is
     # attached. REDIS_PRIVATE_URL is the internal network variant — faster
-    # for app-to-Redis hops inside the same Railway project. Local dev
+    # for app-to-Redis hops inside the same private network. Local dev
     # falls back to localhost.
     #
     # When Redis is unreachable the app keeps serving from the live DB

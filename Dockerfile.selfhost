@@ -20,9 +20,9 @@
 #   The orbix-data volume holds Postgres data. Lose the volume,
 #   lose the install — back it up.
 #
-# vs the Railway/SaaS Dockerfile:
+# vs the hosted Dockerfile:
 #   - This image runs Postgres locally (the SaaS one talks to
-#     Railway's managed Postgres).
+#     a managed Postgres).
 # =============================================================
 
 FROM python:3.13-slim

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 # ─── Config ────────────────────────────────────────────────────────────────
 
-DEFAULT_BASE = "https://orbixapi.com"
+DEFAULT_BASE = "http://localhost:8000"
 
 # Credentials of an account you created yourself. Orbix seeds none.
 TEST_EMAIL    = ""

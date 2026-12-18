@@ -52,17 +52,15 @@ with eng.begin() as conn:
     conn.execute(text(Path("migrations/014_add_column_aliases.sql").read_text()))
 ```
 
-**Railway production:**
-
-1. Open the Railway PG service → **Data** → **Query**
-2. Paste the contents of the migration file
-3. Run
-
-OR via `railway` CLI:
+**Against a running deployment:**
 
 ```bash
-railway run psql $DATABASE_URL -f migrations/014_add_column_aliases.sql
+docker compose exec -T db psql -U "$PLATFORM_DB_USER" -d "$PLATFORM_DB_NAME" \
+  -f /dev/stdin < migrations/014_add_column_aliases.sql
 ```
+
+Or paste the file's contents into whatever query console your database host
+provides.
 
 Apply **before** pushing code that depends on the new column. If the deploy runs code with new column references against a pre-migration DB, all reads/writes against `generated_apis` will 500 with *"column does not exist"*.
 
@@ -101,7 +99,7 @@ WHERE table_name = 'users' AND column_name = 'deleted_at';
 ## Rollback strategy
 
 There is no automated rollback. If a migration goes wrong on production:
-1. Take a snapshot via Railway DB management before applying
+1. Take a snapshot or `pg_dump` before applying
 2. If it breaks: restore the snapshot
 
 Migrations that only ADD columns/indexes are safe to leave applied; the new code path simply falls back to defaults when the column is absent (in our case, `column_aliases or {}`).

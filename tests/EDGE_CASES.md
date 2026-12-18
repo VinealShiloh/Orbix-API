@@ -1,7 +1,7 @@
 # OrbixAPI — Edge Case Test Document
 
 **Application:** OrbixAPI — Self-hosted analytics API layer for SQL databases  
-**Base URL:** https://orbixapi.up.railway.app  
+**Base URL:** http://localhost:8000  
 **Purpose:** Adversarial / boundary testing. Assume testers will push until the application breaks.
 
 ---
@@ -251,7 +251,7 @@
 |---|-----------|-------|-----------------|----------|
 | F01 | CSRF: plain POST without headers | POST /connections/add, no Origin/Referer/XRW | 403 | CSRF |
 | F02 | CSRF: POST with X-Requested-With | POST /connections/add + `X-Requested-With: XMLHttpRequest` | Not 403 (passes CSRF) | CSRF |
-| F03 | CSRF: POST with matching Origin | POST + `Origin: https://orbixapi.up.railway.app` | Not 403 (passes CSRF) | CSRF |
+| F03 | CSRF: POST with matching Origin | POST + `Origin: http://localhost:8000` | Not 403 (passes CSRF) | CSRF |
 | F04 | CSRF: POST with wrong Origin | POST + `Origin: https://evil.com` | 403 | CSRF |
 | F05 | CSRF: POST with mismatched Referer | POST + `Referer: https://evil.com/page` | 403 | CSRF |
 | F06 | CSRF exempt: /api/* | POST /api/v1/anything, no CSRF headers | Not 403 (exempt) | CSRF |
@@ -485,12 +485,12 @@
 | P01 | HTTP method override (header) | `X-HTTP-Method-Override: DELETE` on GET | Any endpoint | Original GET processed, not DELETE |
 | P02 | HTTP method override (param) | `?_method=DELETE` on GET | Any endpoint | Original GET processed |
 | P03 | Host header injection | `Host: evil.com` | Any request | Password-reset URLs not generated for evil.com |
-| P04 | Host header port injection | `Host: orbixapi.up.railway.app:8080` | Any request | Handled safely |
+| P04 | Host header port injection | `Host: localhost:8080` | Any request | Handled safely |
 | P05 | X-Forwarded-For spoofing | `X-Forwarded-For: 127.0.0.1` | Any request | Not used for auth bypass |
 | P06 | X-Forwarded-Host spoofing | `X-Forwarded-Host: evil.com` | Any request | No redirect to evil.com |
 | P07 | X-Real-IP spoofing | `X-Real-IP: 127.0.0.1` | Any request | Not used for rate-limit bypass |
 | P08 | Content-Type confusion | Send JSON body with `Content-Type: text/plain` | POST endpoints | 422 or 400 |
-| P09 | HTTP request smuggling (TE.CL) | `Transfer-Encoding: chunked` + `Content-Length` mismatch | Any POST | Handled by Railway proxy safely |
+| P09 | HTTP request smuggling (TE.CL) | `Transfer-Encoding: chunked` + `Content-Length` mismatch | Any POST | Handled by the reverse proxy safely |
 | P10 | Oversized Cookie header | Cookie: A×8000 chars | Any request | 400 or 431 |
 | P11 | Oversized Authorization header | Bearer + 10,000 random chars | Proxy | 401 or 400 |
 | P12 | Missing Content-Type on POST | POST with body, no Content-Type | Form endpoints | 422 |
@@ -511,8 +511,8 @@
 | Q04 | RTL override character | `‮` (right-to-left override) | Any text field | Stored as-is (harmless server-side) |
 | Q05 | Very long Unicode string | 10,000 CJK characters | Any text field | 400 or safely truncated |
 | Q06 | Emoji in all fields | `🔥💀🎯` | Login, signup, connection name | 400 or stored correctly |
-| Q07 | Homoglyph attack in email | `аdmin@orbixapi.com` (Cyrillic а) | Login email | Treated as different email, no bypass |
-| Q08 | Zero-width characters | `admin​@orbixapi.com` | Login email | Not treated as `admin@orbixapi.com` |
+| Q07 | Homoglyph attack in email | `аdmin@example.com` (Cyrillic а) | Login email | Treated as different email, no bypass |
+| Q08 | Zero-width characters | `admin​@example.com` | Login email | Not treated as `admin@example.com` |
 | Q09 | JSON with duplicate keys | `{"email":"a","email":"b"}` | Any JSON endpoint | Last or first value used, no crash |
 | Q10 | Deeply nested JSON | 1000-level nested object | Any JSON body | 400 or 422, no stack overflow |
 | Q11 | JSON array as body | `[1,2,3]` instead of object | Any JSON endpoint | 422 |

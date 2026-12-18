@@ -101,7 +101,7 @@ class ConnectionService:
         SSRF guard: user-supplied hosts must not resolve to private ranges.
         Demo DB auto-attach (is_demo=True) is exempt — those rows come from
         DEMO_DB_* env vars set by the operator, not the user, and legitimately
-        target internal Railway hostnames like `postgres-tmys.railway.internal`.
+        target internal platform hostnames like `postgres-tmys.internal`.
         """
         if not is_demo:
             try:
@@ -308,7 +308,7 @@ class ConnectionService:
 
         # Connection test is NOT run here — save always succeeds.
         # Use the dedicated /test endpoint (TEST button) to verify reachability.
-        # Reason: internal hostnames (e.g. Railway private network) are not
+        # Reason: internal hostnames (e.g. a PaaS private network) are not
         # resolvable from the developer's local machine, causing false 400s.
 
         with user_scoped_transaction(user_id) as conn:

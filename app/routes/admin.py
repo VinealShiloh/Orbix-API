@@ -284,7 +284,7 @@ async def rls_status(request: Request, user=Depends(require_admin)):
 # GET /monitoring/redis-status — snapshot-cache connectivity check (admin)
 # ---------------------------------------------------------------------------
 # Returns JSON describing whether Redis is reachable, with credentials
-# redacted out of the URL. Use this to verify Railway's Redis service is
+# redacted out of the URL. Use this to verify the Redis service is
 # correctly attached to the app service in any environment.
 #
 # Response shape:
