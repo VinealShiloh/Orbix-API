@@ -1,0 +1,15 @@
+{% extends "_auth_base.html" %}
+{% block title %}Confirm your email{% endblock %}
+{% block heading %}Confirm your email{% endblock %}
+{% block sub %}<p>One step left.</p>{% endblock %}
+
+{% block body %}
+<div class="auth-badge">{{ i.icon('mail', 30) }}</div>
+<p class="auth-say">
+  Confirm that you opened this link yourself, and your email will be verified.
+</p>
+<form action="/auth/verify-email" method="POST">
+  <input type="hidden" name="token" value="{{ token }}">
+  <button type="submit" class="btn pri">{{ i.icon('check', 15) }} Verify my email</button>
+</form>
+{% endblock %}

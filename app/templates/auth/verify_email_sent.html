@@ -1,0 +1,61 @@
+{% extends "_auth_base.html" %}
+{% block title %}{% if auto_verified %}You're all set{% else %}Verify your email{% endif %}{% endblock %}
+{% block heading %}{% if auto_verified %}You're all set{% else %}Verify your email{% endif %}{% endblock %}
+{% block sub %}
+  {% if auto_verified %}<p>No mail provider is configured, so we verified you directly.</p>
+  {% else %}<p>We sent a verification link to your inbox.</p>{% endif %}
+{% endblock %}
+
+{% block body %}
+{% if error %}
+<div class="note warn"><b>Something failed</b>{{ error }}</div>
+{% endif %}
+{% if resent %}
+<div class="note"><b>Sent</b>Verification email resent — check your inbox.</div>
+{% endif %}
+
+<div class="auth-badge {% if auto_verified %}ok{% endif %}">
+  {{ i.icon('check' if auto_verified else 'mail-sent', 30) }}
+</div>
+
+{% if email %}
+<p class="auth-say">
+  {% if auto_verified %}<b>{{ email }}</b> is verified.
+  {% else %}A verification link is on its way to <b>{{ email }}</b>.{% endif %}
+</p>
+{% endif %}
+
+{% if not auto_verified %}
+<div class="steps">
+  {% for name, text in [
+      ("inbox", "Check your spam or junk folder if you don't see the email"),
+      ("timer", "The link expires after 24 hours"),
+      ("shield", "After verifying, return here to sign in"),
+  ] %}
+  <div>{{ i.icon(name, 17) }}<span>{{ text }}</span></div>
+  {% endfor %}
+</div>
+
+{% if dev_verify_url %}
+<div class="devbox">
+  <b>Dev mode — no email sent</b>
+  <p>Set <code>RESEND_API_KEY</code> in your <code>.env</code> to send real email.
+     For now use this link.</p>
+  <a href="{{ dev_verify_url }}" class="btn">{{ i.icon('check', 15) }} Open verification link</a>
+</div>
+{% endif %}
+
+{% if email %}
+<form action="/auth/resend-verification" method="POST">
+  <input type="hidden" name="email" value="{{ email }}">
+  <button type="submit" class="btn">{{ i.icon('mail', 15) }} Resend the email</button>
+</form>
+<div class="auth-rule">Or</div>
+{% endif %}
+{% endif %}
+
+<a href="/auth/login" class="btn {% if auto_verified %}pri{% endif %}">
+  {{ i.icon('login' if auto_verified else 'back', 15) }}
+  {% if auto_verified %}Sign in now{% else %}Back to sign in{% endif %}
+</a>
+{% endblock %}

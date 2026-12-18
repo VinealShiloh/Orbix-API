@@ -1,0 +1,151 @@
+{% extends "_base.html" %}
+{% set active_page = "databases" %}
+{% set error_msg = error %}
+
+{% block title %}Add a database{% endblock %}
+
+{% block subtitle %}
+<p>Credentials are stored encrypted and used only to open read sessions. Orbix issues no statement
+other than <code style="font-family:var(--mono);font-size:13px">SELECT</code> against this
+database.</p>
+{% endblock %}
+
+{% block actions %}
+<div style="display:flex;gap:9px">
+  <a class="btn" href="/connections/" style="text-decoration:none">All databases</a>
+</div>
+{% endblock %}
+
+{% block body %}
+
+{# Soft notice — expected outcome, not a failure. #}
+{% if notice %}
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Note</b>{{ notice }}
+</div>
+{% endif %}
+
+<form method="POST" action="/connections/add" id="add-form">
+
+  <div class="panel" style="margin-top:4px">
+    <h2>Connection</h2>
+
+    <div class="field">
+      <label for="connection_name">Name <b>*</b><span>Shown in the connection list and in logs.</span></label>
+      <div><input id="connection_name" type="text" name="connection_name"
+                  value="{{ connection_name or '' }}" required placeholder="Production Database"></div>
+    </div>
+
+    <div class="field">
+      <label for="db_type">Engine <b>*</b></label>
+      <div>
+        <select id="db_type" name="db_type">
+          {% if core_db_types %}
+          <optgroup label="Core databases">
+            {% for key, db in core_db_types.items() %}
+            <option value="{{ key }}" {% if db_type == key %}selected{% endif %}>{{ db.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endif %}
+          {% if cloud_db_types %}
+          <optgroup label="Cloud connectors">
+            {% for key, db in cloud_db_types.items() %}
+            <option value="{{ key }}" {% if db_type == key %}selected{% endif %}>{{ db.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endif %}
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="host">Host <b>*</b></label>
+      <div><input id="host" type="text" name="host" value="{{ host or 'localhost' }}"
+                  required placeholder="db.internal.example.com"></div>
+    </div>
+
+    <div class="field">
+      <label for="port">Port <b>*</b></label>
+      <div>
+        <input id="port" type="number" name="port" value="{{ port or 5432 }}" required style="max-width:140px">
+        <div class="hint">Changing the engine fills in that engine's default port.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Credentials</h2>
+
+    <div class="field">
+      <label for="username">Username <b>*</b></label>
+      <div><input id="username" type="text" name="username" value="{{ username or '' }}"
+                  required placeholder="orbix_ro"></div>
+    </div>
+
+    <div class="field">
+      <label for="password">Password <b>*</b><span>Encrypted at rest; never shown again after save.</span></label>
+      <div>
+        <input id="password" type="password" name="password" required placeholder="••••••••">
+        <div class="hint"><button type="button" class="btn" id="password-toggle">Show password</button></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="default_database">Database <b>*</b></label>
+      <div><input id="default_database" type="text" name="default_database"
+                  value="{{ default_database or '' }}" required placeholder="myapp_db"></div>
+    </div>
+  </div>
+
+  <div class="note" id="test-result" hidden><b id="test-result-label">Test</b><span id="test-result-text"></span></div>
+
+  <div class="actions">
+    <button type="button" class="btn" id="test-btn">Test connection</button>
+    <button type="submit" class="btn pri">Save connection</button>
+    <a href="/connections/" style="font-family:var(--sans);font-size:12.5px;margin-left:4px">Cancel</a>
+  </div>
+
+</form>
+
+<script>
+const dbPorts = JSON.parse('{{ db_types | tojson | safe }}'.replace(/&#34;/g, '"'));
+
+document.getElementById('db_type').addEventListener('change', function() {
+    const cfg = dbPorts[this.value];
+    if (cfg) document.getElementById('port').value = cfg.default_port;
+});
+
+document.getElementById('password-toggle').addEventListener('click', function() {
+    const input = document.getElementById('password');
+    const on = input.type === 'password';
+    input.type = on ? 'text' : 'password';
+    this.textContent = on ? 'Hide password' : 'Show password';
+});
+
+document.getElementById('test-btn').addEventListener('click', function() {
+    const form = document.getElementById('add-form');
+    const result = document.getElementById('test-result');
+    const label = document.getElementById('test-result-label');
+    const text = document.getElementById('test-result-text');
+    result.hidden = false;
+    result.classList.remove('warn');
+    label.textContent = 'Testing';
+    text.textContent = 'Opening a session…';
+
+    fetch('/connections/test-before-save', { method: 'POST', body: new FormData(form) })
+        .then(res => res.json())
+        .then(data => {
+            result.classList.toggle('warn', !data.success);
+            label.textContent = data.success ? 'Connected' : 'Test failed';
+            text.textContent = data.message;
+        })
+        .catch(error => {
+            result.classList.add('warn');
+            label.textContent = 'Test failed';
+            text.textContent = error.message;
+        });
+});
+</script>
+{% endblock %}
+
+{% block foot_right %}SQL engines only — no NoSQL, now or later{% endblock %}

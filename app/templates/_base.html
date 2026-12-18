@@ -1,0 +1,54 @@
+{# Base layout for the signed-in app screens. See DESIGN.md.
+
+   Every screen extends this or _auth_base.html except generator/index.html,
+   which uses this rail but still styles its body with Tailwind.
+
+   Blocks: title, subtitle, actions, body, foot_left, foot_right.
+   Set active_page before extending. #}
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+{# Same key and same convention as the older chrome on Docs, APIs and auth,
+   so the choice carries between the two worlds. Inline and first, so the
+   page never paints dark before switching to light. #}
+<script>(function(){var t=localStorage.getItem('orbix-theme');if(t==='light')document.documentElement.classList.remove('dark')})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Orbix{% endblock %} — Orbix</title>
+<link rel="icon" href="{{ url_for('static', path='/favicon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', path='/orbix.css') }}?v={{ asset_v }}">
+{% block head_extra %}{% endblock %}
+</head>
+<body>
+
+{% include "_sidebar_manual.html" %}
+
+<main>
+  <div class="page-head">
+    <div>
+      <h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
+      {% block subtitle %}{% endblock %}
+    </div>
+    {% block actions %}{% endblock %}
+  </div>
+
+  {% if error_msg %}
+  <div class="note warn">
+    <b>Something failed</b>{{ error_msg }}
+  </div>
+  {% endif %}
+  {% if success_msg %}
+  <div class="note">
+    <b>Done</b>{{ success_msg }}
+  </div>
+  {% endif %}
+
+  {% block body %}{% endblock %}
+
+  <div class="foot">
+    <span>{% block foot_left %}Orbix · self-hosted · one container{% endblock %}</span>
+    <span>{% block foot_right %}Writes refused at the transport layer — 405, Allow: GET{% endblock %}</span>
+  </div>
+</main>
+</body>
+</html>

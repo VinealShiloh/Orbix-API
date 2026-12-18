@@ -1,0 +1,121 @@
+{% extends "_base.html" %}
+
+{% block title %}API created{% endblock %}
+{% block heading %}API created{% endblock %}
+{% block subtitle %}
+<p>{{ api.api_name }} is declared and answering.</p>
+{% endblock %}
+
+{% block actions %}
+<a class="btn" href="/generator" style="text-decoration:none">All APIs</a>
+<a class="btn pri" href="/dashboard" style="text-decoration:none">Dashboard</a>
+{% endblock %}
+
+{% block body %}
+
+<div class="panel">
+  <h2>Declaration</h2>
+  <table>
+    <tbody>
+      <tr>
+        <td class="k">Name</td>
+        <td><span class="path">{{ api.api_name }}</span></td>
+      </tr>
+      <tr>
+        <td class="k">Endpoint</td>
+        <td>
+          <span class="verb">GET</span><span class="path" id="success-endpoint">{{ api.base_path }}</span>
+          <button type="button" class="btn js-copy-endpoint"
+                  data-copy-target="success-endpoint" data-copy-path="{{ api.base_path }}">Copy</button>
+        </td>
+      </tr>
+      {% if api.graphql_enabled %}
+      <tr>
+        <td class="k">GraphQL</td>
+        <td>
+          <span class="path" id="success-gql-endpoint">/graphql/{{ user.username }}</span>
+          <button type="button" class="btn js-copy-endpoint"
+                  data-copy-target="success-gql-endpoint" data-copy-path="/graphql/{{ user.username }}">Copy</button>
+        </td>
+      </tr>
+      {% endif %}
+      <tr>
+        <td class="k">Source</td>
+        <td><span class="path">{{ api.schema_name }}.{{ api.table_name }}</span>
+            <span class="sub">{{ api.connection_name }}</span></td>
+      </tr>
+      <tr>
+        <td class="k">Format</td>
+        {% set fmt = (api.default_format or 'json')|lower %}
+        <td><span class="state ok">{{ fmt }}</span>
+            <span class="sub">Overridable per request with ?format=</span></td>
+      </tr>
+      {# The declaration form still offers POST, PUT and DELETE checkboxes and
+         stores whatever was ticked. The transport layer refuses all three
+         regardless. Showing a stored write verb as if it were served would
+         repeat that claim, so each one is labelled with what actually
+         happens to it. See ROADMAP.md, Known defects. #}
+      <tr>
+        <td class="k">Methods</td>
+        <td>
+          {% for method in api.enabled_methods %}
+            {% if method == 'GET' %}
+            <span class="state ok">GET — served</span>
+            {% else %}
+            <span class="state refused">{{ method }} — refused, 405</span>
+            {% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+{% set writes = api.enabled_methods | reject('equalto', 'GET') | list %}
+{% if writes %}
+<div class="note warn">
+  <b>{{ writes | join(', ') }} will never be served</b>
+  This declaration stored {{ 'them' if writes | length > 1 else 'it' }}, but Orbix
+  refuses every mutating verb in the transport layer, before any driver is
+  reached. Callers get 405 with <code>Allow: GET</code>. Nothing about this
+  endpoint can write to your database.
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Calling it</h2>
+<pre>$ curl "{{ request.url.scheme }}://{{ request.url.netloc }}{{ api.base_path }}?limit=100"
+200 OK   application/json</pre>
+</div>
+
+{% endblock %}
+
+{% block head_extra %}
+<script>
+function copySuccessEndpoint(elemId, path) {
+    const fullUrl = window.location.origin + path;
+    const btn = document.querySelector('[data-copy-target="' + elemId + '"]');
+    const original = btn.textContent;
+    const done = () => {
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = original; }, 2000);
+    };
+    navigator.clipboard.writeText(fullUrl).then(done).catch(() => {
+        const inp = document.createElement('input');
+        inp.value = fullUrl;
+        document.body.appendChild(inp);
+        inp.select();
+        document.execCommand('copy');
+        document.body.removeChild(inp);
+        done();
+    });
+}
+// Values ride in data attributes, never in a handler body — an attribute value
+// is inert text, where an onclick string would be compiled as code.
+document.querySelectorAll('.js-copy-endpoint').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+        copySuccessEndpoint(btn.dataset.copyTarget, btn.dataset.copyPath);
+    });
+});
+</script>
+{% endblock %}

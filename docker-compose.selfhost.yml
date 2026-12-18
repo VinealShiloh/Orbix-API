@@ -1,0 +1,49 @@
+# =============================================================
+# OrbixAPI — Self-Hosted (all-in-one) docker-compose
+#
+# What this is:
+#   Single-container deploy: Postgres + FastAPI app baked into one image.
+#   Persistence lives on the orbix-data named volume.
+#
+# Usage:
+#   1. Build + run:
+#         docker compose -f docker-compose.selfhost.yml up -d --build
+#
+#   2. Open http://localhost:8000 and sign up (the first signup
+#      becomes the local admin — there's no email verification in
+#      self-hosted mode by default).
+#
+#   3. To check logs:
+#         docker compose -f docker-compose.selfhost.yml logs -f
+#
+#   4. To upgrade later:
+#         docker compose -f docker-compose.selfhost.yml pull
+#         docker compose -f docker-compose.selfhost.yml up -d
+#
+#   5. To back up:
+#         docker run --rm -v orbix-data:/data -v $PWD:/backup alpine \
+#             tar czf /backup/orbix-data-$(date +%F).tar.gz /data
+# =============================================================
+
+services:
+  orbix:
+    build:
+      context: .
+      dockerfile: Dockerfile.selfhost
+    image: orbixapi/orbix:selfhost
+    container_name: orbix
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - orbix-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  orbix-data:
+    driver: local

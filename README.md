@@ -1,0 +1,109 @@
+# Orbix
+
+Turn a SQL database into read-only REST APIs. Self-hosted, one compose file.
+
+Connect a database, declare endpoints over its tables, and get REST endpoints
+with filtering, sorting, pagination and column selection — in JSON, CSV or
+Parquet. Nothing you declare can write to your database: every mutating HTTP
+verb is refused at the transport layer with `405 Allow: GET`.
+
+> **Licence: none yet.** This repository has no LICENSE file, which means all
+> rights are reserved. Treat it as source-available-to-look-at until one is
+> added. See `ROADMAP.md`.
+
+## Quickstart
+
+```bash
+git clone https://github.com/VinealShiloh/Orbix.git
+cd Orbix
+cp .env.example .env       # edit the secrets before starting
+docker-compose up --build
+```
+
+Open <http://localhost:8000>, sign up, and connect your first database.
+
+| Service | URL | Purpose |
+|---|---|---|
+| App | http://localhost:8000 | Web UI and API endpoints |
+| Health | http://localhost:8000/health | Status and DB connectivity |
+| Platform DB | localhost:5432 | Orbix's own Postgres |
+| Redis | localhost:6379 | Snapshot cache for scheduled jobs |
+
+## Databases it talks to
+
+7 driver modules, 12 connector types, 4 dialects.
+
+| Dialect | Connectors |
+|---|---|
+| PostgreSQL | self-managed, Supabase, Neon, Amazon RDS, Google Cloud SQL |
+| MySQL | self-managed, Amazon RDS, Google Cloud SQL, PlanetScale |
+| SQL Server | self-managed, Azure SQL |
+| ClickHouse | self-managed |
+
+SSL is enforced on every cloud connector. Connection hosts are checked against
+an SSRF guard that rejects private, loopback and cloud-metadata addresses.
+
+## Using an endpoint
+
+```bash
+curl -H "X-API-Key: $KEY" \
+  "http://localhost:8000/api/customers?status=active&sort=-created_at&limit=50"
+```
+
+| Parameter | Does |
+|---|---|
+| `?column=value` | filter (operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like`, `in`) |
+| `?sort=-column` | sort, `-` for descending |
+| `?limit=` `?offset=` | paginate — max page size 1000 |
+| `?fields=a,b,c` | restrict columns |
+| `?format=json\|csv\|parquet` | response format |
+
+Each endpoint also publishes its own OpenAPI spec.
+
+## Docker
+
+```bash
+docker-compose up -d           # background
+docker-compose down            # stop, keep data
+docker-compose down -v         # stop and wipe
+docker-compose logs -f app     # tail logs
+```
+
+A multi-arch all-in-one image publishes to GHCR on every green `main`.
+
+## Development
+
+```bash
+source venv/bin/activate       # always; tests assume the venv
+pytest tests/unit              # 118 cases
+pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
+```
+
+## Where things are
+
+| | |
+|---|---|
+| `app/routes/` | HTTP surface; `api_proxy.py` is the query path |
+| `app/drivers/` | database drivers |
+| `app/services/` | business logic |
+| `app/templates/` | Jinja UI |
+| `migrations/` | schema migrations, auto-applied at boot |
+
+## Project documents
+
+| | |
+|---|---|
+| `PRODUCT.md` | what this is, who for, and explicitly what it is not |
+| `ARCHITECTURE.md` | the seams that are not obvious from the code |
+| `ROADMAP.md` | unshipped work only |
+| `DECISIONS.md` | every decision, why, and what would reverse it — append-only |
+| `LESSONS.md` | bugs already paid for — append-only |
+| `OPERATIONS.md` | deploy, backup, staging, incidents |
+| `CLAUDE.md` | rules for AI agents working in this repo |
+
+## Status
+
+Orbix is being reshaped from a SaaS product into an open-source, agent-native
+query layer. Billing, plan tiers, the licence server, the scheduler and the
+GraphQL proxy are all being removed. An MCP server and `/llms.txt` do not exist
+yet. `ROADMAP.md` has the plan and its open questions.

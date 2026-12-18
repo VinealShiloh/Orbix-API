@@ -1,0 +1,41 @@
+# Environment variables (secrets — .env.example is safe to commit)
+.env
+!.env.example
+
+# Python virtual environment
+venv/
+.venv/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Claude Code
+.claude/
+
+# pytest
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+.DS_Store
+.gstack/
+graphify-out/
+
+# Keys and certs — never commit private material.
+keys/
+*.pem
+
+# Internal strategy notes — kept on disk, never published. This repository is
+# public; the comparison report describes the commercial build, its billing
+# architecture and the paid-tier plan.
+ORBIX_COMPARISON_REPORT.md
+
+# Local design and tooling artefacts
+mockups/
+brag-output*/

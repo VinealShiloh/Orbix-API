@@ -1,0 +1,54 @@
+{# Chrome for the pre-login screens: login, signup, password reset, email
+   verification.
+
+   Same stylesheet, typeface, icons and theme key as the signed-in app. It
+   does not extend _base.html because that one is the workspace layout — a
+   navigation rail and a page head — and a visitor who has not signed in has
+   no workspace to navigate.
+
+   Blocks: title, heading, sub, body, foot. #}
+{% import "_mark.html" as brand %}
+{% import "_icons.html" as i %}
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+{# Inline and first, so the page never paints dark before switching. Same
+   localStorage key as the app, so the choice carries across sign-in. #}
+<script>(function(){var t=localStorage.getItem('orbix-theme');if(t==='light')document.documentElement.classList.remove('dark')})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Orbix{% endblock %} — Orbix</title>
+<link rel="icon" href="{{ url_for('static', path='/favicon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', path='/orbix.css') }}?v={{ asset_v }}">
+</head>
+<body>
+
+<button type="button" class="theme-btn auth-theme" title="Switch theme" aria-label="Switch theme"
+  onclick="document.documentElement.classList.toggle('dark');localStorage.setItem('orbix-theme',document.documentElement.classList.contains('dark')?'dark':'light')">
+  {{ i.icon('sun', 15, 'to-light') }}
+  {{ i.icon('moon', 15, 'to-dark') }}
+</button>
+
+<div class="auth">
+  <div class="auth-wrap">
+
+    <div class="auth-brand">
+      <span class="mark">{{ brand.orbix_mark(22) }}</span>
+      <b>Orbix</b>
+    </div>
+
+    <div class="auth-head">
+      <h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
+      {% block sub %}{% endblock %}
+    </div>
+
+    <div class="auth-card">
+      {% block body %}{% endblock %}
+    </div>
+
+    {% block foot %}{% endblock %}
+  </div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,77 @@
+# =============================================================
+# OrbixAPI — Docker Compose
+#
+# Usage:
+#   cp .env.example .env        # configure your secrets
+#   docker-compose up --build   # first time (builds image + inits DB)
+#   docker-compose up           # subsequent runs (uses cached image)
+#   docker-compose down         # stop (data is preserved in volumes)
+#   docker-compose down -v      # stop + wipe all data (fresh start)
+# =============================================================
+
+version: "3.9"
+
+services:
+  # ── PostgreSQL (platform database) ──────────────────────────────
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${PLATFORM_DB_USER:-orbix}
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:-changeme}
+      POSTGRES_DB:       ${PLATFORM_DB_NAME:-orbixapi}
+    volumes:
+      # Persistent data — survives container restarts
+      - orbix_db_data:/var/lib/postgresql/data
+      # Schema auto-init — Postgres runs this ONLY on first boot
+      # (when the data volume is empty). Safe and idempotent.
+      - ./schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PLATFORM_DB_USER:-orbix} -d ${PLATFORM_DB_NAME:-orbixapi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # ── Redis (snapshot cache for API data) ─────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - orbix_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── OrbixAPI application ────────────────────────────────────────
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    env_file: .env
+    environment:
+      # Override host/port to point at the Docker DB service,
+      # regardless of what .env says for local dev.
+      PLATFORM_DB_HOST: db
+      PLATFORM_DB_PORT: 5432
+      # Point at the Redis container — overrides any REDIS_URL in .env
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      # Persist log files if LOG_TO_FILE=true
+      - orbix_logs:/app/logs
+
+volumes:
+  orbix_db_data:
+    driver: local
+  orbix_redis_data:
+    driver: local
+  orbix_logs:
+    driver: local

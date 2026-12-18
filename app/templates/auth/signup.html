@@ -1,0 +1,130 @@
+{% extends "_auth_base.html" %}
+{% block title %}Create account{% endblock %}
+{% block heading %}Create your workspace{% endblock %}
+{% block sub %}<p>Connect a database and declare read-only endpoints over it.</p>{% endblock %}
+
+{% block body %}
+{% if error %}
+<div class="note warn"><b>Could not create the account</b>{{ error }}</div>
+{% endif %}
+
+<form action="/auth/signup" method="POST" id="signupForm">
+  <label class="ifield">
+    <span><label>Username</label></span>
+    <span class="wrap">
+      {{ i.icon('user') }}
+      <input name="username" type="text" value="{{ username or '' }}" required
+             minlength="3" maxlength="50" autocomplete="username" placeholder="your-handle">
+    </span>
+  </label>
+
+  <label class="ifield">
+    <span><label>Email</label></span>
+    <span class="wrap">
+      {{ i.icon('at') }}
+      <input name="email" type="email" value="{{ email or '' }}" required
+             autocomplete="email" placeholder="name@company.com">
+    </span>
+  </label>
+
+  <input type="hidden" name="full_name" value="">
+
+  <div class="ifield">
+    <span><label for="passwordInput">Password</label></span>
+    <span class="wrap">
+      {{ i.icon('lock') }}
+      <input id="passwordInput" name="password" type="password" required minlength="8"
+             autocomplete="new-password" placeholder="••••••••">
+      <button type="button" class="peek" id="togglePassword" tabindex="-1"
+              aria-pressed="false" aria-label="Show password">
+        {{ i.icon('eye', 17, 'eye-on') }}
+        {{ i.icon('eye-off', 17, 'eye-off') }}
+      </button>
+    </span>
+    <ul class="pwrules hidden" id="pw-checks">
+      <li id="check-len"><span class="dot"><span class="unmet"></span>{{ i.icon('check', 14, 'met') }}</span>At least 8 characters</li>
+      <li id="check-case"><span class="dot"><span class="unmet"></span>{{ i.icon('check', 14, 'met') }}</span>Upper and lower case</li>
+      <li id="check-num"><span class="dot"><span class="unmet"></span>{{ i.icon('check', 14, 'met') }}</span>At least one number</li>
+    </ul>
+  </div>
+
+  <div class="ifield">
+    <span><label for="confirmPasswordInput">Confirm password</label></span>
+    <span class="wrap">
+      {{ i.icon('lock') }}
+      <input id="confirmPasswordInput" name="confirm_password" type="password" required
+             minlength="8" autocomplete="new-password" placeholder="••••••••">
+      <button type="button" class="peek" id="toggleConfirmPassword" tabindex="-1"
+              aria-pressed="false" aria-label="Show password">
+        {{ i.icon('eye', 17, 'eye-on') }}
+        {{ i.icon('eye-off', 17, 'eye-off') }}
+      </button>
+    </span>
+    <span class="hint hidden" id="confirm-error" style="color:var(--brick)">
+      Passwords do not match
+    </span>
+  </div>
+
+  <button type="submit" class="btn pri" id="submitBtn" disabled>
+    {{ i.icon('user-plus', 15) }} Create account
+  </button>
+</form>
+
+<div class="auth-rule">Already registered?</div>
+<a href="/auth/login" class="btn">{{ i.icon('login', 15) }} Sign in instead</a>
+{% endblock %}
+
+{% block foot %}
+<p class="auth-foot">
+  Orbix is self-hosted. Your database credentials never leave your container.
+</p>
+<script>
+  var pwInput    = document.getElementById('passwordInput');
+  var cfInput    = document.getElementById('confirmPasswordInput');
+  var submitBtn  = document.getElementById('submitBtn');
+
+  function wirePeek(btnId, inputId) {
+      document.getElementById(btnId).addEventListener('click', function () {
+          var input = document.getElementById(inputId);
+          var shown = this.getAttribute('aria-pressed') === 'true';
+          this.setAttribute('aria-pressed', shown ? 'false' : 'true');
+          this.setAttribute('aria-label', shown ? 'Show password' : 'Hide password');
+          input.type = shown ? 'password' : 'text';
+      });
+  }
+  wirePeek('togglePassword', 'passwordInput');
+  wirePeek('toggleConfirmPassword', 'confirmPasswordInput');
+
+  function checkStrength(val) {
+      return {
+          len:  val.length >= 8,
+          case: /[A-Z]/.test(val) && /[a-z]/.test(val),
+          num:  /[0-9]/.test(val),
+      };
+  }
+
+  // The rule's state is one class; the dot and the tick are both already in
+  // the markup and CSS shows whichever matches.
+  function updateCheck(id, pass) {
+      document.getElementById(id).classList.toggle('ok', pass);
+  }
+
+  function validate() {
+      var pw = pwInput.value, cf = cfInput.value;
+      var ch = checkStrength(pw);
+      updateCheck('check-len',  ch.len);
+      updateCheck('check-case', ch.case);
+      updateCheck('check-num',  ch.num);
+      var mismatch = cf.length > 0 && pw !== cf;
+      document.getElementById('confirm-error').classList.toggle('hidden', !mismatch);
+      submitBtn.disabled = !(ch.len && ch.case && ch.num && pw === cf && cf.length > 0);
+  }
+
+  pwInput.addEventListener('focus', function () {
+      document.getElementById('pw-checks').classList.remove('hidden');
+  });
+  pwInput.addEventListener('input', validate);
+  cfInput.addEventListener('input', validate);
+  submitBtn.disabled = true;
+</script>
+{% endblock %}

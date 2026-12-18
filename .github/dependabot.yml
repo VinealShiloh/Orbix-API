@@ -1,0 +1,42 @@
+# Dependabot config — weekly dependency PRs.
+#
+# Two ecosystems: pip (runtime + dev deps in requirements.txt) and
+# github-actions (the workflows under .github/workflows/). Weekly cadence
+# is right for a solo project — daily generates noise, monthly lets CVEs
+# linger. Security updates land out-of-band regardless of schedule.
+#
+# We cap open PRs per ecosystem so a flurry of minor bumps doesn't bury
+# real review work. Group patch+minor updates so we get one PR per week
+# per ecosystem in the common case.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+      include: "scope"

@@ -1,0 +1,32 @@
+# Python
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Environment (never bake secrets into the image)
+.env
+
+# Git
+.git/
+.gitignore
+
+# Testing
+.pytest_cache/
+tests/
+
+# IDE / tooling
+.claude/
+.vscode/
+.idea/
+
+# Internal docs (not needed at runtime)
+tasks/
+logs/
+
+# Markdown (except README)
+*.md
+!README.md

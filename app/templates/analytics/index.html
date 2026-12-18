@@ -1,0 +1,347 @@
+{% extends "_base.html" %}
+{% set active_page = "analytics" %}
+
+{% block title %}Analytics{% endblock %}
+{% block subtitle %}<p>Last 30 days, all endpoints.</p>{% endblock %}
+
+{% block actions %}
+<div class="toolbar" style="padding:0;border-bottom:0">
+  <a href="/generator" class="btn">All endpoints</a>
+</div>
+{% endblock %}
+
+{% block body %}
+{# The lede states the headline once. Every panel below carries its own
+   number, so nothing on this page is printed twice. #}
+<div class="lede">
+  <p>In the last 30 days Orbix served <b>{{ "{:,}".format(kpi.reads_served) }} reads</b>
+     and refused <span class="amb">{{ "{:,}".format(kpi.writes_refused) }} write
+     {{ "attempt" if kpi.writes_refused == 1 else "attempts" }}</span>.
+     {% if kpi.writes_refused %}Nothing was written to your data.{% endif %}</p>
+</div>
+
+<dl class="figures four">
+  <div>
+    <dt>Reads served</dt>
+    <dd>{{ "{:,}".format(kpi.reads_served) }}</dd>
+  </div>
+  <div{% if kpi.error_rate > 5 %} class="warn"{% endif %}>
+    <dt>Success rate</dt>
+    <dd>{{ kpi.success_rate }}<u>%</u></dd>
+  </div>
+  <div>
+    <dt>Response, p95</dt>
+    <dd>{{ kpi.p95_ms }}<u>ms</u></dd>
+  </div>
+  <div>
+    <dt>Data served</dt>
+    <dd>{{ kpi.bytes_human }}<u>{{ kpi.bytes_unit }}</u></dd>
+  </div>
+</dl>
+
+<div class="panel">
+  <div class="hd">
+    <h2>Endpoints <span class="why">&mdash; what clients actually call</span></h2>
+    <a href="/generator" class="hd-note">All endpoints &rarr;</a>
+  </div>
+  {% if top_endpoints %}
+  <table>
+    <thead><tr>
+      <th>Endpoint</th>
+      <th>Database</th>
+      <th class="r">Reads</th>
+      <th>Share</th>
+      <th class="r">p95</th>
+      <th class="r">Errors</th>
+      <th>Last called</th>
+    </tr></thead>
+    <tbody>
+      {% set busiest = top_endpoints[0].requests or 1 %}
+      {% for ep in top_endpoints %}
+      <tr{% if ep.error_rate > 5 %} class="flag"{% endif %}>
+        <td>
+          <span class="verb">GET</span><span class="path">{{ ep.base_path }}</span>
+          <span class="sub">{{ ep.api_name }}</span>
+        </td>
+        <td class="num">{{ ep.database }}</td>
+        <td class="r num">{{ "{:,}".format(ep.requests) }}</td>
+        <td>
+          {# Share of the busiest endpoint: the question here is which one
+             carries the load, not what fraction of the whole it is. #}
+          <span class="share" role="img"
+                aria-label="{{ (ep.requests * 100 // busiest) }}% of the busiest endpoint">
+            <span style="width:{{ (ep.requests * 100 // busiest) }}%"></span>
+          </span>
+        </td>
+        <td class="r num">{{ ep.p95_ms }}&#8239;ms</td>
+        <td class="r num">{{ ep.errors }}{% if ep.errors %} ({{ ep.error_rate }}%){% endif %}</td>
+        <td class="num">
+          {%- if ep.last_called -%}
+          <span class="relative-time" data-ts="{{ ep.last_called.isoformat() }}">&mdash;</span>
+          {%- else -%}Never{%- endif -%}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">
+    <h3>No requests logged yet</h3>
+    <p>Usage appears here as soon as a declared endpoint is called.</p>
+    <a href="/generator" class="btn">View your APIs</a>
+  </div>
+  {% endif %}
+</div>
+
+{# The two trends sit side by side so their shapes can be compared: an error
+   spike that lines up with a traffic spike is a different story from one
+   that does not. Separate plots, not two axes on one -- a handful of errors
+   against a few hundred reads would be a flat line on the baseline. #}
+<div class="grid c2">
+  <div class="panel chart-panel">
+    <div class="hd">
+      <h2>Reads per day <span class="why">&mdash; traffic Orbix answered</span></h2>
+      <span class="hd-note" id="chart-range">Last 30 days</span>
+    </div>
+    <div id="chart-host" class="chart-host">
+      <p class="chart-msg">Loading daily figures&hellip;</p>
+    </div>
+  </div>
+  <div class="panel chart-panel">
+    <div class="hd">
+      <h2>Errors per day <span class="why">&mdash; real faults, refusals excluded</span></h2>
+      <span class="hd-note" id="errors-note"></span>
+    </div>
+    <div id="errors-host" class="chart-host">
+      <p class="chart-msg">Loading&hellip;</p>
+    </div>
+  </div>
+</div>
+
+<div class="grid c2">
+  <div class="panel">
+    <div class="hd">
+      <h2>API keys <span class="why">&mdash; who is calling</span></h2>
+      <a href="/api-keys" class="hd-note">Manage &rarr;</a>
+    </div>
+    {% if key_usage %}
+    <table class="kv">
+      {% for k in key_usage %}
+      <tr>
+        <td>
+          {{ k.name }}
+          <small>{{ k.prefix }}&hellip;{% if not k.is_active %} · revoked{% endif %}</small>
+        </td>
+        <td>
+          {% if k.reads %}{{ "{:,}".format(k.reads) }} reads{% else %}Unused{% endif %}
+          <small>
+            {%- if k.last_call -%}
+            <span class="relative-time" data-ts="{{ k.last_call.isoformat() }}">&mdash;</span>
+            {%- else -%}not in 30 days{%- endif -%}
+          </small>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <div class="empty">
+      <h3>No keys yet</h3>
+      <p>A key is how a client authenticates against your endpoints.</p>
+      <a href="/api-keys" class="btn">Create a key</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Orbix's one hard promise, measured. The verb split is the useful part:
+     PUT and PATCH running together is the signature of an ORM or a sync job
+     pointed at the wrong URL, not a person. #}
+  <div class="panel">
+    <div class="hd">
+      <h2>Writes refused <span class="why">&mdash; 405 before any SQL ran</span></h2>
+      <span class="hd-note">{{ "{:,}".format(kpi.writes_refused) }} in 30 days</span>
+    </div>
+    {% if refused_verbs %}
+    <div class="verbs">
+      {% for v in refused_verbs %}
+      <div>
+        <span class="v">{{ v.verb }}</span>
+        <span class="share" role="img"
+              aria-label="{{ v.count }} {{ v.verb }} attempts refused">
+          <span style="width:{{ v.pct }}%"></span>
+        </span>
+        <span class="n">{{ v.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">
+      <h3>No write attempts</h3>
+      <p>Nothing has tried to write through Orbix in this window. Anything that
+         does will be refused here, before it reaches your database.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<script>
+function renderRelativeTimes() {
+    const now = Date.now();
+    document.querySelectorAll('.relative-time[data-ts]').forEach(el => {
+        const ts = new Date(el.dataset.ts).getTime();
+        if (isNaN(ts)) { el.textContent = '—'; return; }
+        const diff = Math.floor((now - ts) / 1000);
+        if      (diff < 60)      el.textContent = 'just now';
+        else if (diff < 3600)    el.textContent = `${Math.floor(diff/60)}m ago`;
+        else if (diff < 86400)   el.textContent = `${Math.floor(diff/3600)}h ago`;
+        else if (diff < 2592000) el.textContent = `${Math.floor(diff/86400)}d ago`;
+        else                     el.textContent = `${Math.floor(diff/2592000)}mo ago`;
+    });
+}
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+function el(name, attrs) {
+    const node = document.createElementNS(SVGNS, name);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    return node;
+}
+
+let chartData = null;
+
+const CHARTS = [
+    { host: 'chart-host',  series: 'requests', cls: 'col',     height: 208,
+      mean: true,  label: 'Requests per day' },
+    { host: 'errors-host', series: 'errors',   cls: 'col bad', height: 208,
+      mean: false, label: 'Errors per day' },
+];
+function drawAll() { CHARTS.forEach(drawChart); }
+
+
+// Drawn at the host's real pixel width rather than scaled from a fixed
+// viewBox, so the axis labels keep the size they were set at instead of
+// shrinking below the legible floor on a narrow window.
+function drawChart(opts) {
+    const host = document.getElementById(opts.host);
+    if (!host || !chartData) return;
+    const series = chartData[opts.series];
+    const days = chartData.labels.length;
+    if (!days) return;
+
+    const width  = Math.max(320, host.clientWidth);
+    const height = opts.height;
+    const pad    = { top: 14, right: opts.mean ? 62 : 12, bottom: 26, left: 46 };
+    const plotW  = width  - pad.left - pad.right;
+    const plotH  = height - pad.top  - pad.bottom;
+
+    const peak = Math.max(...series, 1);
+    // A round ceiling so the gridline labels are numbers a reader recognises.
+    const step = Math.pow(10, Math.floor(Math.log10(peak))) / 2;
+    const top  = Math.max(step, Math.ceil(peak / step) * step);
+    const mean = series.reduce((a, b) => a + b, 0) / days;
+
+    const y = v => pad.top + plotH - (v / top) * plotH;
+    const slot = plotW / days;
+    const barW = Math.max(2, Math.min(24, slot - 3));
+
+    const svg = el('svg', {
+        width, height, viewBox: `0 0 ${width} ${height}`,
+        class: 'chart', role: 'img',
+        'aria-label': `${opts.label} over ${days} logged days. `
+            + `Peak ${peak.toLocaleString()}, average ${Math.round(mean).toLocaleString()}.`
+    });
+
+    // Gridlines, recessive, horizontal only -- a time axis gets no verticals.
+    for (let i = 0; i <= 2; i++) {
+        const v = (top / 2) * i;
+        svg.appendChild(el('line', {
+            x1: pad.left, x2: width - pad.right, y1: y(v), y2: y(v), class: 'grid'
+        }));
+        const label = el('text', { x: pad.left - 8, y: y(v) + 4, class: 'tick r' });
+        label.textContent = v >= 1000 ? (v / 1000) + 'k' : String(v);
+        svg.appendChild(label);
+    }
+
+    series.forEach((v, i) => {
+        const h = Math.max(v > 0 ? 1.5 : 0, (v / top) * plotH);
+        const bar = el('rect', {
+            x: pad.left + i * slot + (slot - barW) / 2,
+            y: pad.top + plotH - h,
+            width: barW, height: h, rx: 2, class: opts.cls
+        });
+        const tip = el('title');
+        tip.textContent = `${chartData.labels[i]} — ${chartData.requests[i].toLocaleString()} requests, `
+            + `${chartData.errors[i]} errors, ${chartData.writes_refused[i]} refused`;
+        bar.appendChild(tip);
+        svg.appendChild(bar);
+    });
+
+    // Average: a reference line, so it is dashed and in secondary ink rather
+    // than wearing a series colour.
+    if (opts.mean) {
+        svg.appendChild(el('line', {
+            x1: pad.left, x2: width - pad.right, y1: y(mean), y2: y(mean), class: 'mean'
+        }));
+        const meanLabel = el('text', { x: width - pad.right + 7, y: y(mean) + 4, class: 'tick' });
+        meanLabel.textContent = `avg ${Math.round(mean).toLocaleString()}`;
+        svg.appendChild(meanLabel);
+    }
+
+    // First and last day only: thirty tick labels is the table again.
+    const first = el('text', { x: pad.left, y: height - 8, class: 'tick' });
+    first.textContent = chartData.labels[0];
+    svg.appendChild(first);
+    if (days > 1) {
+        const last = el('text', { x: width - pad.right, y: height - 8, class: 'tick r' });
+        last.textContent = chartData.labels[days - 1];
+        svg.appendChild(last);
+    }
+
+    host.replaceChildren(svg);
+}
+
+function chartMessage(hostId, text) {
+    const host = document.getElementById(hostId);
+    const p = document.createElement('p');
+    p.className = 'chart-msg';
+    p.textContent = text;
+    host.replaceChildren(p);
+}
+
+async function loadDaily() {
+    try {
+        const resp = await fetch('/analytics/chart-data');
+        chartData = await resp.json();
+    } catch (err) {
+        CHARTS.forEach(c => chartMessage(c.host, 'Daily figures could not be loaded.'));
+        return;
+    }
+    if (!chartData || !chartData.labels || chartData.labels.length === 0) {
+        CHARTS.forEach(c => chartMessage(c.host, 'No requests logged in this window.'));
+        return;
+    }
+    const totalErrors = chartData.errors.reduce((a, b) => a + b, 0);
+    const errorDays = chartData.errors.filter(v => v > 0).length;
+    document.getElementById('errors-note').textContent = totalErrors === 0
+        ? 'None in this window'
+        : `${totalErrors} across ${errorDays} of ${chartData.labels.length} days`;
+    // Only days that carried traffic are written to the log, so the axis is
+    // one slot per logged day rather than one per calendar day. Said on the
+    // page too -- a gap the reader cannot see is a gap that misleads.
+    document.getElementById('chart-range').textContent =
+        chartData.labels.length + ' logged days';
+    drawAll();
+}
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(drawAll, 150);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    renderRelativeTimes();
+    loadDaily();
+});
+</script>
+{% endblock %}

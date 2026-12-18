@@ -1,0 +1,166 @@
+{% extends "_base.html" %}
+{% set active_page = "monitoring" %}
+
+{% block title %}Monitoring{% endblock %}
+{% block subtitle %}<p>Instance health and everyone using it. Visible to administrators only.</p>{% endblock %}
+
+{% block foot_right %}Administrators only — this page is not visible to members{% endblock %}
+
+{% block body %}
+{# error_msg and success_msg are rendered by _base.html. These three come back as
+   query parameters on the redirect from a delete, so they are handled here. #}
+{% if request.query_params.get('success') %}
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Done</b>{{ request.query_params.get('success') }}
+</div>
+{% endif %}
+{% if request.query_params.get('error') %}
+<div class="note warn" style="border-bottom:1px solid var(--rule)">
+  <b>Refused</b>{{ request.query_params.get('error') }}
+</div>
+{% endif %}
+{% if request.query_params.get('info') %}
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Note</b>{{ request.query_params.get('info') }}
+</div>
+{% endif %}
+
+<dl class="figures">
+  <div>
+    <dt>Users</dt>
+    <dd>{{ stats.total_users }}</dd>
+  </div>
+  <div>
+    <dt>Endpoints</dt>
+    <dd>{{ stats.total_apis }}</dd>
+  </div>
+  <div>
+    <dt>Requests today</dt>
+    <dd>{{ "{:,}".format(stats.requests_today | int) }}</dd>
+  </div>
+  <div{% if stats.error_rate > 5 %} class="warn"{% endif %}>
+    <dt>Error rate, 24 h</dt>
+    <dd>{{ stats.error_rate }}<u>%</u></dd>
+  </div>
+  <div class="refused">
+    <dt>Writes refused, 24 h</dt>
+    <dd>{{ "{:,}".format(stats.writes_refused_24h) }}</dd>
+  </div>
+</dl>
+
+<div class="panel" style="margin-top:26px">
+  <h2>Instance</h2>
+  <table>
+    <tbody>
+      <tr><td style="width:40%">Live connections</td>
+          <td class="num">{{ stats.total_connections }}
+            <span class="sub">Database connections marked active</span></td></tr>
+      <tr><td>Average response, 24 h</td>
+          <td class="num">{{ stats.avg_response_ms }}&#8239;ms
+            <span class="sub">Across every logged response</span></td></tr>
+      <tr><td>Active schedules</td>
+          <td class="num">{{ stats.active_schedules }}
+            <span class="sub">Scheduler and its Redis cache are slated for removal</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <div class="hd">
+    <h2>Top endpoints</h2>
+    <span class="caption">By request volume, last 7 days</span>
+  </div>
+  {% if stats.top_endpoints %}
+  <table>
+    <thead><tr>
+      <th aria-sort="descending">Endpoint</th>
+      <th class="r">Requests</th>
+      <th class="r">Average</th>
+    </tr></thead>
+    <tbody>
+      {% for ep in stats.top_endpoints %}
+      <tr>
+        <td><span class="verb">GET</span><span class="path">{{ ep.endpoint }}</span></td>
+        <td class="r num">{{ "{:,}".format(ep.hits | int) }}</td>
+        <td class="r num">{{ ep.avg_ms }}&#8239;ms</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">
+    <h3>No request logs yet</h3>
+    <p>Top endpoints populate as users call their APIs.</p>
+  </div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <div class="hd">
+    <h2>Users</h2>
+    <span class="caption">
+      Newest 20 of {{ stats.total_users }}</span>
+  </div>
+  {% if stats.recent_users %}
+  <table>
+    <thead><tr>
+      <th>User</th><th>Role</th>
+      <th class="r">Endpoints</th><th class="r">Databases</th>
+      <th>Joined</th><th>State</th><th></th>
+    </tr></thead>
+    <tbody>
+      {% for u in stats.recent_users %}
+      <tr>
+        <td>{{ u.username }}<span class="sub">{{ u.email }}</span></td>
+        <td>{% if u.is_admin %}Admin{% else %}Member{% endif %}</td>
+        <td class="r num">{{ u.api_count }}</td>
+        <td class="r num">{{ u.conn_count }}</td>
+        <td class="num">{{ u.created_at }}</td>
+        <td>
+          {% if not u.is_active %}<span class="state bad">Disabled</span>
+          {% elif not u.email_verified %}<span class="state off">Unverified</span>
+          {% else %}<span class="state ok">Active</span>{% endif %}
+        </td>
+        <td class="r">
+          {% if u.id != user.id and not u.is_admin %}
+          {# Username goes in a data attribute, never inside the JS string
+             literal — an attribute value is inert, a handler body is not. #}
+          <form method="POST" action="/monitoring/users/{{ u.id }}/delete"
+                data-confirm-user="{{ u.username }}"
+                class="js-delete-user" style="display:inline">
+            <button type="submit" class="btn danger"
+                    title="Delete user (soft delete — record kept)">Delete</button>
+          </form>
+          {% else %}
+          <span class="state off">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">
+    <h3>No users yet</h3>
+    <p>Accounts appear here as they are created.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<script>
+// Delete-user confirmation. The username is read from a data attribute rather
+// than interpolated into the handler, so no name can become executable code.
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.js-delete-user').forEach(function(form) {
+        form.addEventListener('submit', function(e) {
+            var name = form.dataset.confirmUser || 'this user';
+            var ok = confirm('Delete user ' + name + '? The record is kept (audit trail), '
+                           + 'but they are signed out and can no longer log in.');
+            if (!ok) e.preventDefault();
+        });
+    });
+});
+</script>
+{% endblock %}

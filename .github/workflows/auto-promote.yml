@@ -1,0 +1,118 @@
+name: Staging smoke gate
+
+# Post-deploy staging smoke that doubles as a required CI check.
+# Every push to main:
+#   1. Railway auto-deploys staging (already configured)
+#   2. This workflow waits for staging /health = 200
+#   3. Runs ./scripts/smoke-staging.sh against staging
+#   4. Reports pass/fail back to GitHub as a commit status check
+#
+# Prod deploy is gated by Railway's native "Wait for CI" toggle:
+#   - All required GitHub checks green → Railway auto-deploys prod
+#   - Any check red → Railway holds, prod stays put
+#
+# Required Railway settings (prod service → Settings → Source):
+#   - Branch connected to production: main
+#   - Auto deploy: ENABLED
+#   - Wait for CI: ENABLED
+#
+# Emergency override:
+#   - Skip the gate for ONE commit by adding "[skip deploy]" anywhere
+#     in the commit message — workflow short-circuits to success and
+#     Railway sees green CI immediately
+#   - Disable entirely by toggling the workflow off in Actions tab,
+#     OR by flipping Railway's auto-deploy off
+#   - Run manually for a specific commit via "Run workflow" button
+
+on:
+  push:
+    branches: [main]
+  # Allow manual re-trigger from the Actions tab (e.g. if smoke was flaky)
+  workflow_dispatch:
+
+# Serialize: never run two auto-promotes in parallel. The second push
+# waits for the first to finish, so prod always ends up on the latest
+# main commit, not whichever raced first.
+concurrency:
+  group: auto-promote-prod
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Staging smoke (gates prod deploy via Railway Wait-for-CI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Skip if commit message contains "[skip deploy]" — emergency hatch
+    # for "I want this on main but NOT on prod yet" cases (e.g. docs-only
+    # changes, half-done features behind a feature flag).
+    if: "!contains(github.event.head_commit.message, '[skip deploy]')"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show what we're about to promote
+        run: |
+          echo "Commit:  ${GITHUB_SHA}"
+          echo "Author:  ${{ github.event.head_commit.author.name }}"
+          echo "Subject: ${{ github.event.head_commit.message }}" | head -1
+
+      # Railway typically picks up the push and starts a new staging build
+      # within ~30s. The build itself takes ~60-90s. Give the whole cycle
+      # 90s of head start before we start polling, so we don't waste polls
+      # against the OLD staging deployment.
+      - name: Wait for Railway to start the staging build
+        run: sleep 90
+
+      # Poll up to 5 minutes for staging to report healthy. /health hits
+      # the DB so a 200 here means the app booted + DB connection works.
+      # If staging stays unhealthy → workflow fails red, prod untouched.
+      - name: Wait for staging /health = 200
+        run: |
+          STAGING_URL="https://orbix-staging.up.railway.app"
+          for i in $(seq 1 60); do
+            status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 5 \
+              "$STAGING_URL/health" 2>/dev/null || echo "000")
+            if [ "$status" = "200" ]; then
+              echo "✓ staging healthy after $((i * 5))s"
+              exit 0
+            fi
+            echo "  attempt $i/60: status=$status, sleep 5s"
+            sleep 5
+          done
+          echo "✗ staging never became healthy (5min timeout)"
+          echo "  Check: Railway → orbix-staging → Deployments → latest"
+          exit 1
+
+      # Real smoke — exercises HTTP endpoints, form POSTs through CSRF,
+      # the enumeration-safe signup flow, etc. Catches anything the build
+      # itself wouldn't.
+      - name: Run smoke against staging
+        run: |
+          chmod +x ./scripts/smoke-staging.sh
+          ./scripts/smoke-staging.sh https://orbix-staging.up.railway.app
+
+      # No webhook step — Railway's "Wait for CI" toggle watches this
+      # workflow's status check. Green here → Railway auto-deploys prod.
+      # Red here → Railway holds prod at the previous revision.
+
+      - name: Pass summary
+        if: success()
+        run: |
+          echo "## Staging smoke passed ✅" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** \`${GITHUB_SHA:0:7}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Railway will auto-deploy prod now (Wait-for-CI sees green)." >> $GITHUB_STEP_SUMMARY
+          echo "Verify at https://orbixapi.com/health in ~2 minutes." >> $GITHUB_STEP_SUMMARY
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          echo "## Prod deploy BLOCKED ✗" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** \`${GITHUB_SHA:0:7}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Staging never came healthy OR smoke failed." >> $GITHUB_STEP_SUMMARY
+          echo "Railway will NOT auto-deploy prod (Wait-for-CI sees red)." >> $GITHUB_STEP_SUMMARY
+          echo "Check the job logs above for the specific failure." >> $GITHUB_STEP_SUMMARY
