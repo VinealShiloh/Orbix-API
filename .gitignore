@@ -51,3 +51,6 @@ DESIGN.md
 ROADMAP.md
 TODO.md
 MEMORY.md
+
+# Written by tests/verify.py — overwritten each run, never committed
+.verify-last.txt

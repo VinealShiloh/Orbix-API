@@ -34,11 +34,14 @@ Say what you want to change, why, and what it affects. Then wait.
 
 This is what stops the same things being re-explained. Treat it as a hard rule.
 
-- **On any correction from the user** → append an entry to `LESSONS.md`.
+- **On any correction from the user** → append an entry to `ISSUES.md`.
 - **On any settled choice** (architecture, stack, scope, a reversal) → append an
   entry to `DECISIONS.md` with a `Reverses if:` line.
-- Both are **append-only**. Never edit an existing entry; supersede it with a
-  new dated one.
+- **On shipping a `ROADMAP.md` item** → collapse it to one dated line with its
+  commit under `## Shipped`. Do not delete it, and do not keep the detail: the
+  reasoning is in `DECISIONS.md` and the diff is in git.
+- Both are **append-only**, and new entries go at the **bottom**. Never edit an
+  existing entry; supersede it with a new dated one.
 - `.claude/hooks/session-start.sh` reads them back at session start. You do not
   need to go looking for them. You do need to write to them.
 
@@ -53,11 +56,11 @@ Reverses if: <the condition that would invalidate this>
 
 ## Documentation structure
 
-Nine files, no others. Created with the `/project-template` skill.
+Twelve files, no others. Created with the `/project-template` skill.
 `DESIGN.md` is a documented exception — see `DECISIONS.md`, 2026-12-10.
 
-Three are published in this public repository: `README.md`, `ARCHITECTURE.md`
-and this file. The rest are gitignored — they live on the maintainer's disk and
+Four are published in this public repository: `README.md`, `ARCHITECTURE.md`,
+`SECURITY.md` and this file. The rest are gitignored — they live on the maintainer's disk and
 are not distributed. They are still maintained under the rules below; being
 unpublished changes where they live, not whether they are kept current.
 
@@ -67,21 +70,24 @@ unpublished changes where they live, not whether they are kept current.
 | `CLAUDE.md` | replaced, ≤200 lines | **yes** |
 | `PRODUCT.md` | replaced | **yes** |
 | `ARCHITECTURE.md` | replaced | no |
-| `ROADMAP.md` | shrinking — delete shipped items | **yes** |
+| `ROADMAP.md` | shipped items collapse to one line under `## Shipped` | **yes** |
 | `DECISIONS.md` | append-only | on reversal |
-| `LESSONS.md` | append-only | no |
+| `ISSUES.md` | append-only | no |
+| `SECURITY.md` | replaced | **yes** |
+| `TODO.md` | checklist — tick, then delete the line | no |
+| `MEMORY.md` | replaced in place every checkpoint | no |
 | `OPERATIONS.md` | replaced | no |
 | `DESIGN.md` | replaced | no |
 
-Do not create a tenth document. If something does not fit, it is either a test,
+Do not create a thirteenth document. If something does not fit, it is either a test,
 a generated artifact, or an entry in one of the append-only files.
 
 ## Project facts
 
 - **Stack:** Python 3.13, FastAPI, Jinja2, SQLAlchemy, Postgres (app state),
-  Redis (scheduled-query cache, being removed)
+  Redis (snapshot cache — stays; see `DECISIONS.md`, 2026-12-17)
 - **Run locally:** `docker-compose up --build` → http://localhost:8000
-- **Tests:** `source venv/bin/activate && pytest tests/unit` (118 cases).
+- **Tests:** `source venv/bin/activate && pytest tests/unit` (251 cases).
   Single test: `pytest tests/unit/test_api_proxy_helpers.py -k filter`
 - **Always activate the venv** before any app or test invocation.
 - **Migrations** auto-apply at boot.
@@ -107,6 +113,23 @@ If a task hits 3 review rounds or 2x its estimate, stop. Report what is
 blocking, what was tried, and whether the spec should change.
 
 ### Verification before done
+Three levels, cheapest first:
+
+1. `pytest tests/unit` — are the pieces right? Seconds. Run it constantly.
+2. `python tests/smoke.py` — does the code hold together? No database, no
+   network.
+3. `python tests/verify.py` — does a fresh install actually work? Builds a
+   throwaway stack, walks the path a new user walks, destroys it. Minutes, so
+   run it at the end of a sprint, not after every edit.
+
+Level 3 is the one that matters before shipping. Prose cannot fail: on
+2026-12-18 three documents described a quickstart that had never once booted,
+and two separate faults were sitting in it. Only something that runs finds that.
+
+**`tests/verify.py` is covered by the hard rule above.** Never skip a step,
+loosen a check or widen a timeout to make it green. A verification you have
+taught to pass is worse than none, because you now trust it.
+
 Never mark a task complete without running the task's "done when" check and the
 tests. Report failures with their output. Say when a step was skipped.
 
