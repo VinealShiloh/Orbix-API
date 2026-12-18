@@ -23,7 +23,7 @@ pydantic-settings>=2.2,<3
 PyJWT>=2.8
 pymongo>=4.6
 PyMySQL>=1.1
-python-dotenv>=1.0
+python-dotenv>=1.2.4
 python-multipart>=0.0.9
 pytz
 pymssql>=2.2
