@@ -45,7 +45,9 @@ brag-output*/
 # decisions, which is for the maintainer rather than for users of the software.
 PRODUCT.md
 DECISIONS.md
-LESSONS.md
+ISSUES.md
 OPERATIONS.md
 DESIGN.md
 ROADMAP.md
+TODO.md
+MEMORY.md

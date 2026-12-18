@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         """Build PostgreSQL connection URL for the bypass (owner) role."""
         return (
-            f"postgresql://{self.platform_db_user}:{self.platform_db_password}"
+            f"postgresql+psycopg2://{self.platform_db_user}:{self.platform_db_password}"
             f"@{self.platform_db_host}:{self.platform_db_port}/{self.platform_db_name}"
         )
 
@@ -66,7 +66,7 @@ class Settings(BaseSettings):
         user = self.platform_db_app_user or self.platform_db_user
         pw   = self.platform_db_app_password or self.platform_db_password
         return (
-            f"postgresql://{user}:{pw}"
+            f"postgresql+psycopg2://{user}:{pw}"
             f"@{self.platform_db_host}:{self.platform_db_port}/{self.platform_db_name}"
         )
     

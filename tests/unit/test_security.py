@@ -205,3 +205,25 @@ class TestJwt:
 def test_blank_demo_db_port_falls_back_to_default():
     from app.core.config import Settings
     assert Settings(demo_db_port="").demo_db_port == 5432
+
+
+def test_postgres_urls_name_their_driver():
+    """
+    SQLAlchemy 2.1 changed the default DBAPI for a bare `postgresql://` URL
+    from psycopg2 to psycopg (v3), which this project does not ship. Every
+    URL handed to create_engine must name psycopg2 explicitly, or a fresh
+    install cannot connect to Postgres at all.
+    """
+    from sqlalchemy.engine.url import make_url
+    from app.core.config import settings
+    from app.drivers.postgresql import PostgreSQLDriver
+
+    urls = [
+        settings.database_url,
+        settings.request_database_url,
+        PostgreSQLDriver().build_connection_url(
+            "localhost", 5432, "d", "u", "p"
+        ),
+    ]
+    for url in urls:
+        assert make_url(url).get_dialect().driver == "psycopg2", url
