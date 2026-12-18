@@ -383,9 +383,17 @@ def check_demo_connection(session: requests.Session) -> None:
     if not r.ok:
         _fail(f"listing the demo database's tables returned {r.status_code}")
     body = r.text
-    if "customers" not in body or "orders" not in body:
-        _fail(f"the demo database has no seeded tables: {body[:200]}")
-    _ok("the demo database answers and holds its seeded tables")
+    missing = [name for name in ("customers", "products", "orders", "order_items")
+               if name not in body]
+    if missing:
+        _fail(f"the demo database is missing seeded tables: {missing}")
+
+    rows = _compose("exec", "-T", "db", "psql", "-U", "orbix_demo_ro",
+                    "-d", "orbix_demo", "-tAc",
+                    "SELECT count(*) FROM customers;", check=False).stdout.strip()
+    if not rows.isdigit() or int(rows) < 10:
+        _fail(f"the demo customers table holds {rows!r} rows — too few to demo anything")
+    _ok(f"the demo database answers with all four seeded tables ({rows} customers)")
 
 
 def check_demo_role_is_read_only() -> None:
@@ -464,6 +472,16 @@ def publish_endpoint(session: requests.Session, connection_id: int) -> None:
 
 
 def check_json() -> None:
+    # Hit it repeatedly, not once. The app runs two workers with a per-worker
+    # lookup cache, so a single request proves only that one of them is right.
+    # A cached miss used to make a just-published endpoint 404 from the other
+    # worker for up to a minute, and a one-shot check passed straight over it
+    # whenever the request happened to land on the worker that did the publish.
+    codes = {requests.get(f"{BASE}/api/{API_PATH}", timeout=30).status_code
+             for _ in range(12)}
+    if codes != {200}:
+        _fail(f"a just-published endpoint did not answer consistently: {sorted(codes)}")
+
     r = requests.get(f"{BASE}/api/{API_PATH}", timeout=30)
     if not r.ok:
         _fail(f"GET the published endpoint returned {r.status_code}")

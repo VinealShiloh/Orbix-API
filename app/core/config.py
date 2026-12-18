@@ -7,6 +7,7 @@ Centralized settings using Pydantic Settings
 """
 
 import json
+import time
 import os
 import secrets as _secrets
 from pathlib import Path
@@ -247,14 +248,45 @@ class Settings(BaseSettings):
         if generated:
             try:
                 SECRETS_FILE.parent.mkdir(parents=True, exist_ok=True)
-                # Written 0600 before anything is in it, so the secrets are
-                # never briefly readable by other users on the host.
-                fd = os.open(SECRETS_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                # O_EXCL, not O_TRUNC. The app runs two uvicorn workers and
+                # both reach this at once on first boot. With O_TRUNC each
+                # generated its own keys and the last write won, so the two
+                # workers held DIFFERENT keys: whatever one encrypted, the
+                # other could not read, and after a restart the file matched
+                # only one of them, orphaning the rest for good.
+                #
+                # Exactly one worker creates the file. The JSON is renamed
+                # into place so a reader never sees it half written.
+                fd = os.open(SECRETS_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.close(fd)
+                tmp = SECRETS_FILE.with_name(SECRETS_FILE.name + ".tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, "w") as fh:
                     json.dump(stored, fh, indent=2)
+                os.replace(tmp, SECRETS_FILE)
                 print(f"[config] Generated missing secrets and saved them to "
                       f"{SECRETS_FILE}. Back this file up — it decrypts your "
                       f"stored database credentials.")
+            except FileExistsError:
+                # Another worker won the race. Adopt its keys; ours would not
+                # match, and mismatched keys are the whole hazard.
+                for _ in range(100):
+                    try:
+                        winner = json.loads(SECRETS_FILE.read_text())
+                    except (OSError, ValueError):
+                        winner = {}
+                    if all(winner.get(n) for n, needed in wanted.items() if needed):
+                        for name, needed in wanted.items():
+                            if needed:
+                                object.__setattr__(self, name, winner[name])
+                        return self
+                    time.sleep(0.05)
+                for name, needed in wanted.items():
+                    if needed:
+                        object.__setattr__(self, name, "")
+                print(f"[config] WARNING — another worker is writing "
+                      f"{SECRETS_FILE} and did not finish. Refusing to run on "
+                      f"keys that would not match it.")
             except OSError as e:
                 # Could not persist. Put the placeholders back rather than run
                 # on a key that disappears at the next restart.

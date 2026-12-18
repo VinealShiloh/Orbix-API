@@ -18,6 +18,9 @@ from app.drivers import get_driver
 # In-process TTL cache for get_api_by_base_path()
 # Avoids a platform DB round-trip + Fernet decrypt on every proxy request.
 # TTL of 60 s means a toggled/deleted API stops serving within one minute.
+#
+# Hits only. Misses are not cached — see get_api_by_base_path(). The cache is
+# per worker and there are two, so nothing here is a cross-process truth.
 # ---------------------------------------------------------------------------
 _API_CACHE_TTL = 60  # seconds
 _api_path_cache: Dict[str, tuple] = {}  # base_path -> (api_config | None, expires_at)
@@ -25,7 +28,7 @@ _cache_lock = threading.Lock()
 
 
 def _cache_get(base_path: str):
-    """Return cached api config or _MISS sentinel. None means 'known 404'."""
+    """Return the cached api config, or the _MISS sentinel if not cached."""
     with _cache_lock:
         entry = _api_path_cache.get(base_path)
         if entry is None:
@@ -606,7 +609,13 @@ class APIService:
             result = conn.execute(query, {"base_path": base_path}).fetchone()
 
             if not result:
-                _cache_set(base_path, None)  # cache the miss to avoid repeated DB hits
+                # Deliberately NOT cached. A miss cached here is a hard 404 for
+                # the next 60 s in THIS worker, and _cache_invalidate() on
+                # publish only reaches the worker that handled the POST — so a
+                # just-published endpoint returned 404 from the other worker
+                # until the TTL ran out. Publish it, call it, get 404; call
+                # again, get data. A miss is one indexed lookup; the cache is
+                # here for the Fernet decrypt on hits, which this is not.
                 return None
 
             # Decrypt password
