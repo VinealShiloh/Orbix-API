@@ -6,9 +6,18 @@ OrbixAPI - Configuration Management
 Centralized settings using Pydantic Settings
 """
 
+import json
+import os
+import secrets as _secrets
+from pathlib import Path
 from typing import List
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator, model_validator
+
+# Where generated secrets are kept. A volume in Docker (see docker-compose.yml),
+# so they survive a restart or rebuild. Override for tests or a different layout.
+SECRETS_FILE = Path(os.environ.get("ORBIX_SECRETS_FILE", "/app/secrets/secrets.json"))
 
 
 # Known-weak values that must never boot in production.
@@ -181,6 +190,81 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         """Check if running in development"""
         return self.environment == "development"
+
+    @model_validator(mode="after")
+    def _load_or_generate_secrets(self) -> "Settings":
+        """
+        Fill in any secret still left at its placeholder, and persist it.
+
+        `.env.example` shipped SESSION_SECRET_KEY=CHANGE_ME, which is a
+        credential-shaped footgun: it boots in development, so nothing forces
+        anyone to replace it. Generating on first boot removes the placeholder
+        from the happy path entirely.
+
+        Two rules make this safe rather than clever:
+
+        * A secret you set yourself is never touched. Only placeholders and
+          values too short to be real are replaced.
+        * If the file cannot be written, NOTHING is generated. An ephemeral key
+          would decrypt this boot's connection credentials and no other, so the
+          next restart would silently orphan every stored connection. Better to
+          leave the placeholder and let the production check refuse to boot.
+
+        The file is the only copy of the key that decrypts stored database
+        credentials. Back it up with — and separately from — your database
+        dump. See OPERATIONS.md.
+        """
+        def _weak(value: str) -> bool:
+            return value in _WEAK_SECRET_VALUES or len(value) < 32
+
+        wanted = {
+            "session_secret_key": _weak(self.session_secret_key),
+            "db_encryption_key": _weak(self.db_encryption_key),
+            "db_encryption_salt": not self.db_encryption_salt,
+        }
+        if not any(wanted.values()):
+            return self
+
+        stored: dict = {}
+        if SECRETS_FILE.is_file():
+            try:
+                stored = json.loads(SECRETS_FILE.read_text())
+            except (OSError, ValueError) as e:
+                print(f"[config] WARNING — could not read {SECRETS_FILE}: {e}")
+                stored = {}
+
+        generated = False
+        for name, needed in wanted.items():
+            if not needed:
+                continue
+            value = stored.get(name)
+            if not value or len(value) < 32:
+                value = _secrets.token_urlsafe(32)
+                stored[name] = value
+                generated = True
+            object.__setattr__(self, name, value)
+
+        if generated:
+            try:
+                SECRETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                # Written 0600 before anything is in it, so the secrets are
+                # never briefly readable by other users on the host.
+                fd = os.open(SECRETS_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as fh:
+                    json.dump(stored, fh, indent=2)
+                print(f"[config] Generated missing secrets and saved them to "
+                      f"{SECRETS_FILE}. Back this file up — it decrypts your "
+                      f"stored database credentials.")
+            except OSError as e:
+                # Could not persist. Put the placeholders back rather than run
+                # on a key that disappears at the next restart.
+                for name, needed in wanted.items():
+                    if needed:
+                        object.__setattr__(self, name, "")
+                print(f"[config] WARNING — could not write {SECRETS_FILE} ({e}). "
+                      f"No secrets were generated; set them in .env yourself.")
+
+        return self
 
     @model_validator(mode="after")
     def _reject_weak_secrets_in_production(self) -> "Settings":

@@ -74,7 +74,11 @@ COPY docker/selfhost/supervisord.conf /etc/supervisor/supervisord.conf
 RUN chmod +x /usr/local/bin/orbix-entrypoint
 
 # ── Non-root app user (Postgres has its own `postgres` user from apt) ─
-RUN mkdir -p /app/logs /var/log/supervisor \
+# `secrets` is created here so the named volume mounted over it inherits
+# appuser ownership. Docker seeds an empty named volume from the image path,
+# ownership included; a directory that does not exist in the image is created
+# root-owned and the container cannot write it.
+RUN mkdir -p /app/logs /app/secrets /var/log/supervisor \
     && adduser --disabled-password --gecos '' appuser \
     && chown -R appuser:appuser /app
 

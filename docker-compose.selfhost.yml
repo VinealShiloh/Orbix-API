@@ -37,6 +37,11 @@ services:
       - "8000:8000"
     volumes:
       - orbix-data:/var/lib/postgresql/data
+      # Secrets generated on first boot. Its own volume, not the Postgres data
+      # directory — a stray file in PGDATA can stop Postgres initialising.
+      # This holds the only copy of the key that decrypts stored database
+      # credentials; back it up separately. See OPERATIONS.md.
+      - orbix-secrets:/app/secrets
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 30s
@@ -46,4 +51,6 @@ services:
 
 volumes:
   orbix-data:
+    driver: local
+  orbix-secrets:
     driver: local

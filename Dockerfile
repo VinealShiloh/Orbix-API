@@ -28,7 +28,11 @@ COPY migrations/ ./migrations/
 COPY scripts/ ./scripts/
 
 # ── Security: run as non-root user ───────────────────────────────────
-RUN mkdir -p /app/logs \
+# `secrets` is created here so the named volume mounted over it inherits
+# appuser ownership. Docker seeds an empty named volume from the image path,
+# ownership included; a directory that does not exist in the image is created
+# root-owned and the container cannot write it.
+RUN mkdir -p /app/logs /app/secrets \
     && adduser --disabled-password --gecos '' appuser \
     && chown -R appuser:appuser /app
 USER appuser

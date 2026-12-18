@@ -163,6 +163,43 @@ def check_migrations() -> None:
     _ok(f"all {on_disk} migrations applied")
 
 
+def check_secrets_were_generated() -> None:
+    """
+    `.env.example` ships no secrets at all, so the first boot must mint them
+    and persist them where a restart will find them.
+
+    This is checked rather than assumed because development only warns when
+    secrets are missing. Without this the whole mechanism could be broken —
+    as it was, when the named volume mounted root-owned and the container
+    could not write it — and every development run would still pass.
+    """
+    r = _compose("exec", "-T", "app", "python", "-c",
+                 "import json;"
+                 "d=json.load(open('/app/secrets/secrets.json'));"
+                 "print(' '.join(sorted(d)));"
+                 "print(min(len(v) for v in d.values()))",
+                 check=False)
+    if r.returncode != 0:
+        _fail(f"no secrets file was written on first boot: {r.stderr.strip()[-400:]}")
+
+    names, shortest = r.stdout.strip().splitlines()[:2]
+    expected = "db_encryption_key db_encryption_salt session_secret_key"
+    if names != expected:
+        _fail(f"secrets file holds {names!r}, expected {expected!r}")
+    if int(shortest) < 32:
+        _fail(f"shortest generated secret is {shortest} characters; too weak to use")
+    _ok("first boot generated and saved its own secrets")
+
+    # The app must be using them, not running on a blank key.
+    r = _compose("exec", "-T", "app", "python", "-c",
+                 "from app.core.config import settings;"
+                 "print(len(settings.session_secret_key) >= 32 and "
+                 "len(settings.db_encryption_key) >= 32)", check=False)
+    if "True" not in r.stdout:
+        _fail("the app is not using the generated secrets")
+    _ok("the running app uses the generated secrets")
+
+
 def check_no_seeded_account() -> None:
     """Nothing is shipped with an account — a shipped account is a shipped password."""
     count = _psql("SELECT count(*) FROM users;")
@@ -442,6 +479,7 @@ def main() -> None:
     build_throwaway()
     wait_for_health()
     check_migrations()
+    check_secrets_were_generated()
     check_no_seeded_account()
 
     session = requests.Session()
