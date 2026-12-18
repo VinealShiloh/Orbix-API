@@ -5,8 +5,6 @@
 OrbixAPI - Database Connection Routes
 Endpoints for managing database connections
 """
-import ipaddress
-import socket
 from fastapi import APIRouter, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
@@ -14,6 +12,7 @@ from typing import Optional
 from app.services.connection_service import ConnectionService
 from app.middleware.session import require_auth
 from app.core.config import settings
+from app.core.ssrf_guard import check_db_host
 from app.drivers import get_all_drivers
 
 
@@ -93,23 +92,18 @@ def _validate_host(host: str) -> tuple[bool, str]:
     """
     Block SSRF by rejecting private/loopback/link-local hosts.
     Returns (ok, error_message).
+
+    Delegates to ssrf_guard.check_db_host so exactly one function decides what
+    a safe host is. This used to be a second, independent copy of that check —
+    and it silently ignored ORBIX_ALLOW_PRIVATE_DB_HOSTS, so the documented
+    opt-out did nothing on this path and no database on a private network
+    could be attached. See ISSUES.md, 2026-12-18.
     """
-    host = host.strip()
-    if not host:
-        return False, "Host cannot be empty."
     try:
-        resolved = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-        for _, _, _, _, sockaddr in resolved:
-            ip = ipaddress.ip_address(sockaddr[0])
-            if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast:
-                return False, f"Host '{host}' resolves to a private/internal address and cannot be used."
-    except socket.gaierror:
-        # Unresolvable hostname — block it. Internal Docker/PaaS hostnames
-        # that don't resolve from the public internet must not bypass SSRF checks.
-        return False, f"Host '{host}' could not be resolved. Verify the hostname is correct."
-    except Exception:
-        pass
-    return True, ""
+        check_db_host(host)
+        return True, ""
+    except ValueError as e:
+        return False, str(e)
 
 router = APIRouter()
 from app.core.templates import templates

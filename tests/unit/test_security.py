@@ -227,3 +227,40 @@ def test_postgres_urls_name_their_driver():
     ]
     for url in urls:
         assert make_url(url).get_dialect().driver == "psycopg2", url
+
+
+def test_connection_host_check_honours_the_private_host_optout(monkeypatch):
+    """
+    The UI's host check and the SSRF guard must not disagree.
+
+    They used to: `_validate_host` was a second copy that ignored
+    ORBIX_ALLOW_PRIVATE_DB_HOSTS, so a self-hoster who set the documented flag
+    still could not attach a database on their own network. See ISSUES.md,
+    2026-12-18.
+    """
+    import app.core.ssrf_guard as guard
+    from app.routes.connections import _validate_host
+
+    class _Settings:
+        def __init__(self, allow): self.allow_private_db_hosts = allow
+
+    monkeypatch.setattr(guard, "Settings", lambda: _Settings(False))
+    ok, err = _validate_host("127.0.0.1")
+    assert not ok and "127.0.0.1" in err, "a private host must be refused by default"
+
+    monkeypatch.setattr(guard, "Settings", lambda: _Settings(True))
+    ok, _ = _validate_host("127.0.0.1")
+    assert ok, "ORBIX_ALLOW_PRIVATE_DB_HOSTS=true must allow a private host"
+
+
+def test_unresolvable_host_is_still_refused(monkeypatch):
+    """The opt-out must not become a way to reach anything at all."""
+    import app.core.ssrf_guard as guard
+    from app.routes.connections import _validate_host
+
+    class _Settings:
+        allow_private_db_hosts = False
+
+    monkeypatch.setattr(guard, "Settings", lambda: _Settings())
+    ok, err = _validate_host("no-such-host.invalid")
+    assert not ok and err
