@@ -44,6 +44,17 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE = "http://localhost:8000"
 ENV_EXTRA = "ORBIX_ALLOW_PRIVATE_DB_HOSTS=true"
 
+
+def _env_example() -> dict[str, str]:
+    """The credentials a new user gets, read from the file they copy."""
+    out = {}
+    for line in (ROOT / ".env.example").read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, _, v = line.partition("=")
+            out[k.strip()] = v.strip()
+    return out
+
 ACCOUNT = {
     "username": "verify",
     "email": "verify@example.test",
@@ -94,9 +105,11 @@ def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 def _psql(sql: str) -> str:
     """Run SQL in the throwaway database and return stdout, trimmed."""
+    env = _env_example()
     r = _compose(
         "exec", "-T", "db",
-        "psql", "-U", "orbix", "-d", "orbixapi", "-tAc", sql,
+        "psql", "-U", env.get("PLATFORM_DB_USER", "orbix"),
+        "-d", env.get("PLATFORM_DB_NAME", "orbixapi"), "-tAc", sql,
         check=False,
     )
     if r.returncode != 0:
@@ -247,22 +260,26 @@ def seed_demo_table() -> None:
 
 
 def attach_connection(session: requests.Session) -> int:
+    env = _env_example()
     r = session.post(
         f"{BASE}/connections/add",
         data={
             "connection_name": "verify-throwaway",
             "db_type": "postgresql",
+            # "db" is the compose service name, reachable from the app
+            # container. It is a private address, so this also exercises the
+            # SSRF opt-out and the resolved-address SSL decision.
             "host": "db",
             "port": 5432,
-            "username": "orbix",
-            "password": "changeme",
-            "default_database": "orbixapi",
+            "username": env.get("PLATFORM_DB_USER", "orbix"),
+            "password": env.get("PLATFORM_DB_PASSWORD", ""),
+            "default_database": env.get("PLATFORM_DB_NAME", "orbixapi"),
         },
         timeout=60, allow_redirects=True,
     )
     if not r.ok:
         _fail(f"adding a database connection returned {r.status_code}")
-    cid = _psql("SELECT id FROM connections ORDER BY id DESC LIMIT 1;")
+    cid = _psql("SELECT id FROM user_database_connections ORDER BY id DESC LIMIT 1;")
     if not cid:
         _fail("connection form accepted but no row was stored")
     _ok("a database was attached")

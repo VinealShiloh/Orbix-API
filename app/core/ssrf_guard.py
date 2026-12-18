@@ -64,6 +64,26 @@ def _is_blocked_ip(ip: ipaddress._BaseAddress) -> bool:
     )
 
 
+def is_private_host(host: str) -> bool:
+    """
+    True when every address `host` resolves to is non-public.
+
+    Used to decide whether to require SSL. It is deliberately conservative: a
+    host that does not resolve, or that has even one public address, is treated
+    as public, so the answer is only ever "yes, private" when that is certain.
+
+    This exists because deciding by hostname spelling does not work. Comparing
+    against "localhost", "127.0.0.1" and "::1" called `db`, `192.168.1.50` and
+    `postgres.internal` public, which is the normal shape of a self-hosted
+    database. See ISSUES.md, 2026-12-18.
+    """
+    try:
+        ips = _resolve(host)
+    except ValueError:
+        return False
+    return bool(ips) and all(_is_blocked_ip(ip) for ip in ips)
+
+
 def check_db_host(host: str) -> None:
     """
     Raise ValueError if `host` is blocked. No-op when settings opt out.

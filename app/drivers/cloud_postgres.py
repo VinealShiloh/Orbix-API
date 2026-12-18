@@ -6,8 +6,8 @@ OrbixAPI — Cloud PostgreSQL-compatible drivers
 
 All cloud variants inherit every query/schema method from PostgreSQLDriver.
 Only the connection URL and display metadata differ.  PostgreSQLDriver already
-appends ?sslmode=require for non-localhost hosts, which covers every managed
-service here.
+appends ?sslmode=require for hosts that resolve to a public address, which
+covers every managed service here.
 """
 
 from app.drivers.postgresql import PostgreSQLDriver
@@ -25,7 +25,7 @@ class NeonDriver(PostgreSQLDriver):
     """
     Neon serverless Postgres.  Always connects over SSL (pooled endpoint on
     port 5432; direct on 5432).  sslmode=require is already appended by
-    build_connection_url for non-localhost hosts.
+    build_connection_url for hosts that resolve to a public address.
     """
     name = "Neon"
     icon = "cloud"

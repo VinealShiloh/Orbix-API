@@ -264,3 +264,52 @@ def test_unresolvable_host_is_still_refused(monkeypatch):
     monkeypatch.setattr(guard, "Settings", lambda: _Settings())
     ok, err = _validate_host("no-such-host.invalid")
     assert not ok and err
+
+
+def test_ssl_is_required_for_public_hosts_and_skipped_for_private(monkeypatch):
+    """
+    SSL must follow the resolved address, not the spelling of the hostname.
+
+    The old rule compared against "localhost", "127.0.0.1" and "::1", so a
+    self-hosted database at `db` or 192.168.1.50 was treated as public and
+    refused for speaking no SSL. See ISSUES.md, 2026-12-18.
+    """
+    import ipaddress
+    import app.core.ssrf_guard as guard
+    from app.drivers.postgresql import PostgreSQLDriver
+
+    fake_dns = {
+        "localhost": ["127.0.0.1"],
+        "db": ["172.22.0.3"],          # docker compose service
+        "192.168.1.50": ["192.168.1.50"],
+        "pg.internal": ["10.0.0.9"],
+        "db.supabase.co": ["104.18.0.1"],   # managed service
+        "split.example": ["10.0.0.9", "104.18.0.1"],  # one public address
+    }
+    monkeypatch.setattr(
+        guard, "_resolve",
+        lambda h: [ipaddress.ip_address(a) for a in fake_dns[h]],
+    )
+    d = PostgreSQLDriver()
+
+    def requires_ssl(host):
+        return "sslmode=require" in d.build_connection_url(host, 5432, "d", "u", "p")
+
+    for host in ("localhost", "db", "192.168.1.50", "pg.internal"):
+        assert not requires_ssl(host), f"{host} is private; SSL must not be forced"
+
+    assert requires_ssl("db.supabase.co"), "a managed service must still require SSL"
+    assert requires_ssl("split.example"), "any public address means SSL is required"
+
+
+def test_unresolvable_host_still_requires_ssl(monkeypatch):
+    """If we cannot tell, require SSL. Never fail open."""
+    import app.core.ssrf_guard as guard
+    from app.drivers.postgresql import PostgreSQLDriver
+
+    def _boom(host):
+        raise ValueError("no such host")
+
+    monkeypatch.setattr(guard, "_resolve", _boom)
+    url = PostgreSQLDriver().build_connection_url("nope.invalid", 5432, "d", "u", "p")
+    assert "sslmode=require" in url
