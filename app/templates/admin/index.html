@@ -118,7 +118,6 @@
         <td class="num">{{ u.created_at }}</td>
         <td>
           {% if not u.is_active %}<span class="state bad">Disabled</span>
-          {% elif not u.email_verified %}<span class="state off">Unverified</span>
           {% else %}<span class="state ok">Active</span>{% endif %}
         </td>
         <td class="r">

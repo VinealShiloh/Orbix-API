@@ -125,27 +125,36 @@ class AuthService:
             # Hash password
             password_hash = hash_password(password)
 
+            # The recovery code is returned to the caller in plaintext exactly
+            # once, here. Only its hash is stored, so it cannot be recovered
+            # from the database or a dump — losing it means the CLI fallback.
+            recovery_code = AuthService.generate_recovery_code()
+
             # Insert user
             result = conn.execute(
                 text("""
-                    INSERT INTO users (username, email, password_hash, is_active, email_verified, is_admin)
-                    VALUES (:username, :email, :password_hash, true, false,
-                            NOT EXISTS (SELECT 1 FROM users))
+                    INSERT INTO users (username, email, password_hash, is_active, is_admin,
+                                       recovery_code_hash, recovery_code_set_at)
+                    VALUES (:username, :email, :password_hash, true,
+                            NOT EXISTS (SELECT 1 FROM users),
+                            :recovery_code_hash, NOW())
                     RETURNING id, username, email, created_at, is_admin
                 """),
                 {
                     "username": candidate,
                     "email": email.lower(),
                     "password_hash": password_hash,
+                    "recovery_code_hash": AuthService.hash_recovery_code(recovery_code),
                 },
             ).fetchone()
-            
+
             return {
                 "id": result[0],
                 "username": result[1],
                 "email": result[2],
                 "created_at": result[3],
                 "is_admin": bool(result[4]),
+                "recovery_code": recovery_code,
             }
     
     @staticmethod
@@ -181,7 +190,7 @@ class AuthService:
             result = conn.execute(
                 text("""
                     SELECT id, username, email, password_hash,
-                           is_active, email_verified, created_at
+                           is_active, created_at
                     FROM users
                     WHERE (email = :identifier OR username = :identifier)
                       AND deleted_at IS NULL
@@ -232,8 +241,7 @@ class AuthService:
                 "username": result[1],
                 "email": result[2],
                 "is_active": result[4],
-                "is_verified": result[5],
-                "created_at": result[6]
+                "created_at": result[5]
             }
     
     @staticmethod
@@ -461,96 +469,6 @@ class AuthService:
         return True, None
     
     @staticmethod
-    def create_password_reset_token(email: str) -> Optional[tuple]:
-        """
-        Create password reset token for user.
-
-        Returns:
-            (raw_token, otp_code) if user exists, None otherwise.
-        """
-        engine = get_platform_engine()
-
-        with engine.begin() as conn:
-            result = conn.execute(
-                text("SELECT id FROM users WHERE email = :email"),
-                {"email": email.lower()}
-            ).fetchone()
-
-            if not result:
-                return None
-
-            user_id = result[0]
-
-            token, expires_at = generate_reset_token()
-            token_hash = hashlib.sha256(token.encode()).hexdigest()
-            otp = generate_otp_code()
-
-            # Invalidate any prior unused tokens
-            conn.execute(
-                text("UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL"),
-                {"uid": user_id}
-            )
-            conn.execute(
-                text("""
-                    INSERT INTO password_reset_tokens (user_id, token, otp_code, expires_at)
-                    VALUES (:user_id, :token, :otp_code, :expires_at)
-                """),
-                {"user_id": user_id, "token": token_hash, "otp_code": otp, "expires_at": expires_at}
-            )
-
-            return token, otp
-    
-    @staticmethod
-    def reset_password(token: str, new_password: str, otp_code: str = "") -> Optional[int]:
-        """
-        Reset user password with either a full token or a 6-digit OTP code.
-
-        Returns user_id on success, None on failure.
-        """
-        engine = get_platform_engine()
-
-        with engine.begin() as conn:
-            if otp_code:
-                result = conn.execute(
-                    text("""
-                        SELECT id, user_id FROM password_reset_tokens
-                        WHERE otp_code = :otp
-                        AND expires_at > NOW()
-                        AND used_at IS NULL
-                        ORDER BY created_at DESC
-                        LIMIT 1
-                    """),
-                    {"otp": otp_code}
-                ).fetchone()
-            else:
-                token_hash = hashlib.sha256(token.encode()).hexdigest()
-                result = conn.execute(
-                    text("""
-                        SELECT id, user_id FROM password_reset_tokens
-                        WHERE token = :token_hash
-                        AND expires_at > NOW()
-                        AND used_at IS NULL
-                    """),
-                    {"token_hash": token_hash}
-                ).fetchone()
-
-            if not result:
-                return None
-
-            row_id, user_id = result[0], result[1]
-
-            conn.execute(
-                text("UPDATE users SET password_hash = :pw WHERE id = :uid"),
-                {"pw": hash_password(new_password), "uid": user_id}
-            )
-            conn.execute(
-                text("UPDATE password_reset_tokens SET used_at = NOW() WHERE id = :row_id"),
-                {"row_id": row_id}
-            )
-            AuthService._end_all_sessions(conn, user_id)
-            return user_id
-
-    @staticmethod
     def get_user_info_by_id(user_id: int) -> Optional[Dict]:
         """Return username and email for a given user ID, or None."""
         engine = get_platform_engine()
@@ -561,65 +479,6 @@ class AuthService:
             ).fetchone()
         return {"username": result[0], "email": result[1]} if result else None
     
-    @staticmethod
-    def create_email_verification_token(user_id: int) -> str:
-        """Create an email verification token for user_id. Returns the raw token."""
-        engine = get_platform_engine()
-        token, expires_at = generate_verification_token()
-        token_hash = hashlib.sha256(token.encode()).hexdigest()
-
-        with engine.begin() as conn:
-            # Invalidate any prior unused tokens for this user
-            conn.execute(
-                text("UPDATE email_verification_tokens SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL"),
-                {"uid": user_id}
-            )
-            conn.execute(
-                text("""
-                    INSERT INTO email_verification_tokens (user_id, token, expires_at)
-                    VALUES (:user_id, :token, :expires_at)
-                """),
-                {"user_id": user_id, "token": token_hash, "expires_at": expires_at}
-            )
-        return token
-
-    @staticmethod
-    def verify_email_token(token: str) -> Optional[Dict]:
-        """
-        Validate a verification token and mark the user's email as verified.
-        Returns {"username": ..., "email": ...} on success, None on failure.
-        """
-        engine = get_platform_engine()
-        token_hash = hashlib.sha256(token.encode()).hexdigest()
-
-        with engine.begin() as conn:
-            result = conn.execute(
-                text("""
-                    SELECT evt.user_id, u.username, u.email
-                    FROM email_verification_tokens evt
-                    JOIN users u ON u.id = evt.user_id
-                    WHERE evt.token = :token_hash
-                    AND evt.expires_at > NOW()
-                    AND evt.used_at IS NULL
-                """),
-                {"token_hash": token_hash}
-            ).fetchone()
-
-            if not result:
-                return None
-
-            user_id, username, email = result[0], result[1], result[2]
-
-            conn.execute(
-                text("UPDATE users SET email_verified = TRUE WHERE id = :user_id"),
-                {"user_id": user_id}
-            )
-            conn.execute(
-                text("UPDATE email_verification_tokens SET used_at = NOW() WHERE token = :token_hash"),
-                {"token_hash": token_hash}
-            )
-        return {"username": username, "email": email}
-
     @staticmethod
     def get_user_email_by_id(user_id: int) -> Optional[str]:
         """Return the email address for a given user ID, or None."""
@@ -637,22 +496,12 @@ class AuthService:
         engine = get_platform_engine()
         with engine.connect() as conn:
             result = conn.execute(
-                text("SELECT id, email, email_verified FROM users WHERE email = :email"),
+                text("SELECT id, email FROM users WHERE email = :email"),
                 {"email": email.lower()}
             ).fetchone()
         if not result:
             return None
-        return {"id": result[0], "email": result[1], "email_verified": result[2]}
-
-    @staticmethod
-    def verify_user_immediately(user_id: int) -> None:
-        """Mark email as verified without a token (used when no email service is configured)."""
-        engine = get_platform_engine()
-        with engine.begin() as conn:
-            conn.execute(
-                text("UPDATE users SET email_verified = TRUE WHERE id = :user_id"),
-                {"user_id": user_id}
-            )
+        return {"id": result[0], "email": result[1]}
 
     @staticmethod
     def get_user_by_id(user_id: int) -> Optional[Dict]:
@@ -671,7 +520,7 @@ class AuthService:
             result = conn.execute(
                 text("""
                     SELECT id, username, email, is_active, 
-                           email_verified, created_at, last_login_at
+                           created_at, last_login_at
                     FROM users
                     WHERE id = :user_id
                 """),
@@ -686,7 +535,153 @@ class AuthService:
                 "username": result[1],
                 "email": result[2],
                 "is_active": result[3],
-                "is_verified": result[4],
-                "created_at": result[5],
-                "last_login": result[6]
+                "created_at": result[4],
+                "last_login": result[5]
             }
+
+    @staticmethod
+    def account_exists() -> bool:
+        """
+        True when this instance already has a live account.
+
+        One account is the product (PRODUCT.md) and migration 020 enforces it
+        in the database. The route checks this before looking at the submitted
+        email, so every refusal is identical regardless of address — which is
+        what stops signup being used to discover whether an email is
+        registered. See ISSUES.md, 2026-12-18.
+        """
+        engine = get_platform_engine()
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT 1 FROM users WHERE deleted_at IS NULL LIMIT 1")
+            ).fetchone()
+        return row is not None
+
+    # ── Recovery codes ──────────────────────────────────────────────────
+    # These replace the emailed reset token and the verification round-trip.
+    # Password reset was the only reason this edition needed a mail provider,
+    # and requiring one locked a self-hoster out of their own account.
+    # See ISSUES.md and DECISIONS.md, 2026-12-18.
+
+    @staticmethod
+    def generate_recovery_code() -> str:
+        """
+        A single-use code, shown once and stored only as a hash.
+
+        Five groups of five Crockford-ish base32 characters — no I, L, O or U,
+        so it survives being read off a screen and typed back. 25 characters
+        from a 32-symbol alphabet is ~125 bits, far past guessing, and the
+        reset form is rate-limited besides.
+        """
+        import secrets
+        alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+        raw = "".join(secrets.choice(alphabet) for _ in range(25))
+        return "-".join(raw[i:i + 5] for i in range(0, 25, 5))
+
+    @staticmethod
+    def hash_recovery_code(code: str) -> str:
+        """
+        Hash a code for storage, always via the normalised form.
+
+        Both sides must agree. Storing the hash of the dashed code while
+        checking the hash of the stripped one makes every redemption fail —
+        which is exactly what happened before `tests/verify.py` caught it.
+        """
+        return hash_password(AuthService._normalise_recovery_code(code))
+
+    @staticmethod
+    def _normalise_recovery_code(code: str) -> str:
+        """Accept the code as the user retypes it: any case, dashes optional."""
+        return "".join(code.split()).replace("-", "").upper()
+
+    @staticmethod
+    def redeem_recovery_code(email: str, code: str, new_password: str) -> tuple[bool, Optional[str], Optional[str]]:
+        """
+        Spend a recovery code to set a new password.
+
+        Returns (ok, error, replacement_code). On success the password is set,
+        every session for that account is ended, the code is spent, and a
+        replacement is issued and returned — without one, a single reset would
+        leave the account with no way back in at all.
+
+        The error is deliberately the same whether the account does not exist
+        or the code is wrong, so this does not become a way to discover which
+        email addresses have an account.
+        """
+        WRONG = "That email address and recovery code do not match."
+        supplied = AuthService._normalise_recovery_code(code)
+        if not supplied:
+            return False, WRONG, None
+
+        engine = get_platform_engine()
+        with engine.begin() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT id, recovery_code_hash FROM users
+                    WHERE email = :email AND deleted_at IS NULL AND is_active = true
+                """),
+                {"email": email.strip().lower()},
+            ).fetchone()
+
+            # Hash the supplied code even when there is no such account, so a
+            # missing account and a wrong code take the same time to answer.
+            stored = row[1] if row and row[1] else None
+            ok = verify_password(supplied, stored) if stored else verify_password(supplied, hash_password("x"))
+            if not row or not stored or not ok:
+                return False, WRONG, None
+
+            replacement = AuthService.generate_recovery_code()
+            conn.execute(
+                text("""
+                    UPDATE users
+                       SET password_hash = :pw,
+                           recovery_code_hash = :rc,
+                           recovery_code_set_at = NOW(),
+                           updated_at = NOW()
+                     WHERE id = :uid
+                """),
+                {"pw": hash_password(new_password),
+                 "rc": AuthService.hash_recovery_code(replacement),
+                 "uid": row[0]},
+            )
+            # A reset is exactly the case where any existing session is suspect.
+            AuthService._end_all_sessions(conn, row[0])
+
+        return True, None, replacement
+
+    @staticmethod
+    def set_password_directly(email: str, new_password: str) -> tuple[bool, Optional[str], Optional[str]]:
+        """
+        Set a password with no code and no current password. Used ONLY by
+        `python -m app.reset_password`, which requires shell access to the
+        host — whoever has that already has the database. Never reachable
+        over HTTP.
+
+        Returns (ok, error, replacement_recovery_code).
+        """
+        engine = get_platform_engine()
+        with engine.begin() as conn:
+            row = conn.execute(
+                text("SELECT id FROM users WHERE email = :email AND deleted_at IS NULL"),
+                {"email": email.strip().lower()},
+            ).fetchone()
+            if not row:
+                return False, f"No account with email {email!r}.", None
+
+            replacement = AuthService.generate_recovery_code()
+            conn.execute(
+                text("""
+                    UPDATE users
+                       SET password_hash = :pw,
+                           recovery_code_hash = :rc,
+                           recovery_code_set_at = NOW(),
+                           updated_at = NOW(),
+                           is_active = true
+                     WHERE id = :uid
+                """),
+                {"pw": hash_password(new_password),
+                 "rc": AuthService.hash_recovery_code(replacement),
+                 "uid": row[0]},
+            )
+            AuthService._end_all_sessions(conn, row[0])
+        return True, None, replacement

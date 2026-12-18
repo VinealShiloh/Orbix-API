@@ -25,7 +25,9 @@ FOREIGN = ["material-symbols", "cdn.tailwindcss", "fonts.googleapis", "Space Gro
 
 def test_auth_pages_exist():
     # Guards the glob: an empty list would make every test below vacuous.
-    assert len(AUTH_PAGES) == 9, [p.name for p in AUTH_PAGES]
+    # 5 since the recovery-code sprint: login, signup, signup_closed,
+    # forgot_password, recovery_code. The verify/reset email pages were deleted.
+    assert len(AUTH_PAGES) == 5, [p.name for p in AUTH_PAGES]
 
 
 @pytest.mark.parametrize("page", AUTH_PAGES, ids=lambda p: p.name)

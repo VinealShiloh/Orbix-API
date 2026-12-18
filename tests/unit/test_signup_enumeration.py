@@ -2,143 +2,109 @@
 # Copyright © 2026 Vineal Shiloh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-Unit test for the signup email-enumeration defense.
+Signup must not reveal which email addresses have an account.
 
-Background: POST /auth/signup used to return a 400 with "Email already exists"
-when the email was registered, and a 200 verify_email_sent page when it
-wasn't. That difference let an attacker probe the endpoint to discover
-which emails have OrbixAPI accounts.
+History, because this property changed shape twice:
 
-The defense: both branches must return the SAME template and status code.
-The real account owner learns about the attempted signup via email instead.
+  Before 2026-12-18 the defense was a matched pair of responses — an existing
+  email and a new one both returned the same verify_email_sent page, and the
+  real owner was told out-of-band by a "someone tried to sign up" email.
 
-This test exercises the route handler directly (no TestClient, no DB) by
-patching:
-  - AuthService.create_user (raises / returns user dict)
-  - send_verification_email + send_signup_attempted_email (no real Resend call)
-  - ConnectionService.create_connection (skipped via settings.demo_db_host)
-  - pg_rate_limit (always allow)
-  - AuthService.create_email_verification_token (returns a stub token)
+  The recovery-code sprint deleted the mail provider, so that email went, and
+  signup now shows a recovery code on success. A probing attempt cannot be
+  handed a code (a fake one would be written down and trusted), so the matched
+  pair could not survive in that form.
 
-Then asserts both branches return TemplateResponse with the same status_code
-and template_name.
+  What replaced it is stronger. One account is enforced by migration 020, and
+  the route checks `account_exists()` before it looks at the email, the
+  username or anything else from the submission. Every signup after the first
+  is refused with the same 403 and the same page, whatever address is tried,
+  so there is nothing left to probe for.
+
+These tests pin that: the refusal must not vary with the submission, and it
+must not echo any of it back.
 """
 import asyncio
-from unittest.mock import patch, MagicMock
+import re
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.routes import auth as auth_routes
 
 
-def _make_request():
-    """Build a minimal stub Request with the attributes our handler touches."""
+def _request():
     req = MagicMock()
     req.client = MagicMock()
     req.client.host = "203.0.113.1"
     req.headers = {}
-    # Jinja's TemplateResponse looks for request in the context — it needs to
-    # be a real-ish object. Our handler only passes it through to templates.
+    # The base template calls url_for(). A bare MagicMock renders its object
+    # id, which differs per instance and would make two identical refusals
+    # compare unequal for a reason that has nothing to do with the app.
+    req.url_for = lambda *a, **k: "/static/stub"
     return req
 
 
-def _run(coro):
-    """Sync helper to run an async coroutine in a one-shot loop."""
-    return asyncio.get_event_loop().run_until_complete(coro) \
-        if asyncio.get_event_loop().is_running() is False \
-        else asyncio.run(coro)
-
-
-def _signup_call(create_user_behavior, send_attempted=None, send_verify=None):
-    """
-    Invoke the signup() handler with the given AuthService.create_user behavior.
-
-    `create_user_behavior` is either:
-      - a dict (returned as the new user)
-      - an Exception instance (raised)
-
-    Returns the TemplateResponse the handler produced.
-    """
-    from app.routes import auth as auth_route
-
-    if isinstance(create_user_behavior, Exception):
-        create_user_mock = MagicMock(side_effect=create_user_behavior)
-    else:
-        create_user_mock = MagicMock(return_value=create_user_behavior)
-
-    send_attempted = send_attempted or MagicMock(return_value=True)
-    send_verify    = send_verify    or MagicMock(return_value=True)
-
-    with patch.object(auth_route.AuthService, "create_user", create_user_mock), \
-         patch.object(auth_route.AuthService, "create_email_verification_token",
-                      MagicMock(return_value="stub-token")), \
-         patch.object(auth_route, "send_verification_email", send_verify), \
-         patch.object(auth_route, "send_signup_attempted_email", send_attempted), \
-         patch.object(auth_route, "pg_rate_limit", MagicMock(return_value=True)), \
-         patch.object(auth_route.settings, "demo_db_host", ""), \
-         patch.object(auth_route.settings, "resend_api_key", "fake-key-for-test"):
-
-        return asyncio.run(auth_route.signup(
-            request=_make_request(),
-            username=None,
-            email="probe@example.com",
-            password="ValidPass1",
-            confirm_password="ValidPass1",
+def _signup(email, username="someone", password="Str0ng-Passw0rd!"):
+    return asyncio.run(
+        auth_routes.signup(
+            request=_request(),
+            username=username,
+            email=email,
+            password=password,
+            confirm_password=password,
             full_name=None,
-        )), create_user_mock, send_attempted, send_verify
-
-
-# ─── The actual test ─────────────────────────────────────────────────────
-
-class TestSignupEnumerationDefense:
-    def test_existing_email_response_matches_new_email_response(self):
-        # Branch A: new email — create_user succeeds
-        resp_new, _, attempted_a, verify_a = _signup_call(
-            create_user_behavior={"id": 1, "username": "probe", "email": "probe@example.com"}
         )
+    )
 
-        # Branch B: existing email — create_user raises "Email already exists"
-        resp_existing, _, attempted_b, verify_b = _signup_call(
-            create_user_behavior=ValueError("Email already exists")
-        )
 
-        # Same HTTP status code — no 400 vs 200 oracle
-        assert resp_new.status_code == resp_existing.status_code == 200
+@pytest.fixture
+def _account_exists():
+    with patch.object(auth_routes.AuthService, "account_exists", return_value=True), \
+         patch.object(auth_routes, "pg_rate_limit", return_value=True):
+        yield
 
-        # Same template — no signup.html vs verify_email_sent.html oracle
-        assert resp_new.template.name == "auth/verify_email_sent.html"
-        assert resp_existing.template.name == "auth/verify_email_sent.html"
 
-        # Email value rendered into both — matches what the caller submitted,
-        # so no info leak (it's the email they typed)
-        assert resp_new.context["email"]      == "probe@example.com"
-        assert resp_existing.context["email"] == "probe@example.com"
+def test_refusal_is_identical_for_registered_and_unregistered_emails(_account_exists):
+    a = _signup("the-real-owner@example.com")
+    b = _signup("a-stranger-probing@example.com")
 
-        # Out-of-band notification fired ONLY on the existing-email branch
-        assert attempted_a.called is False
-        assert attempted_b.called is True
-        assert attempted_b.call_args.args[0] == "probe@example.com"
+    assert a.status_code == b.status_code == 403
+    assert a.template.name == b.template.name == "auth/signup_closed.html"
+    assert a.body == b.body, "the refusal differs between addresses — that is the leak"
 
-        # Verification email fired ONLY on the new-email branch
-        assert verify_a.called is True
-        assert verify_b.called is False
 
-    def test_email_send_failure_does_not_change_response_shape(self):
-        # If Resend is down, the attacker still must not be able to tell.
-        failing_sender = MagicMock(side_effect=RuntimeError("Resend 500"))
-        resp, _, attempted, _ = _signup_call(
-            create_user_behavior=ValueError("Email already exists"),
-            send_attempted=failing_sender,
-        )
-        # Same 200 + template even when the notification couldn't send
-        assert resp.status_code == 200
-        assert resp.template.name == "auth/verify_email_sent.html"
-        assert attempted.called is True
+def test_refusal_echoes_nothing_from_the_submission(_account_exists):
+    marker = "probe-marker-9f3a@example.com"
+    body = _signup(marker, username="probe-marker-user").body.decode()
 
-    def test_username_collision_still_returns_400(self):
-        # Username conflicts (manual usernames only) are NOT an enumeration leak —
-        # they only fire after the email check passes, i.e. the email is new.
-        # So this branch should still surface the error honestly.
-        resp, _, attempted, _ = _signup_call(
-            create_user_behavior=ValueError("Username already exists"),
-        )
-        assert resp.status_code == 400
-        assert resp.template.name == "auth/signup.html"
-        # No signup-attempted email sent — the email was new, no account to notify
-        assert attempted.called is False
+    assert marker not in body
+    assert "probe-marker-user" not in body
+
+
+def test_the_email_is_never_looked_at_when_an_account_exists(_account_exists):
+    """
+    The check must come first. If the route touched the database for this
+    email before refusing, a timing difference would leak what the body does
+    not.
+    """
+    with patch.object(auth_routes.AuthService, "create_user") as create:
+        _signup("whoever@example.com")
+    create.assert_not_called()
+
+
+def test_first_signup_still_works_and_returns_a_recovery_code():
+    """The refusal must not be so eager that nobody can ever sign up."""
+    created = {
+        "id": 1, "username": "owner", "email": "owner@example.com",
+        "created_at": None, "is_admin": True,
+        "recovery_code": "ABCDE-FGHJK-MNPQR-STVWX-YZ012",
+    }
+    with patch.object(auth_routes.AuthService, "account_exists", return_value=False), \
+         patch.object(auth_routes.AuthService, "create_user", return_value=created), \
+         patch.object(auth_routes, "pg_rate_limit", return_value=True), \
+         patch.object(auth_routes.settings, "demo_db_host", ""):
+        resp = _signup("owner@example.com")
+
+    assert resp.template.name == "auth/recovery_code.html"
+    assert resp.context["recovery_code"] == created["recovery_code"]

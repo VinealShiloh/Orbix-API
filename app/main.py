@@ -126,11 +126,6 @@ async def _session_cleanup_loop():
                 ).rowcount
                 if deleted:
                     log.info(f"[Cleanup] Removed {deleted} expired sessions")
-                tokens = conn.execute(
-                    text("DELETE FROM password_reset_tokens WHERE expires_at < NOW() AND used_at IS NULL")
-                ).rowcount
-                if tokens:
-                    log.info(f"[Cleanup] Removed {tokens} expired reset tokens")
                 rl_rows = conn.execute(
                     text("DELETE FROM rate_limit_attempts WHERE attempted_at < NOW() - INTERVAL '24 hours'")
                 ).rowcount

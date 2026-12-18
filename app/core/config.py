@@ -98,13 +98,8 @@ class Settings(BaseSettings):
         """Parse comma-separated origins"""
         return [origin.strip() for origin in self.allowed_origins.split(",")]
     
-    # Public base URL — used to build links in transactional emails.
+    # Public base URL — used to build absolute links.
     app_url: str = Field(default="http://localhost:8000")
-
-    # Email (Resend.com — https://resend.com/api-keys)
-    resend_api_key: str = Field(default="")
-    from_email: str = Field(default="")   # all transactional emails; must be set to send
-    from_email_info: str = Field(default="")  # reserved for future use
 
     # Demo Database (optional — leave blank to disable auto-connect on signup)
     demo_db_host: str = Field(default="")

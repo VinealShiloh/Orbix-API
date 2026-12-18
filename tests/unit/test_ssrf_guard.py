@@ -23,9 +23,20 @@ def _fake_getaddrinfo(ip: str):
 
 @pytest.fixture(autouse=True)
 def _reset_settings_cache(monkeypatch):
-    # Settings() reads env each call; make sure opt-out is off unless a
-    # test explicitly enables it.
+    # Settings() reads the process environment AND the .env file on disk.
+    # Clearing the variable alone is not enough: a stray .env — one left by a
+    # failed `tests/verify.py` run, say — silently turned the guard off and
+    # made every rejection test pass vacuously. Read the variable only.
+    import os
     monkeypatch.delenv("ORBIX_ALLOW_PRIVATE_DB_HOSTS", raising=False)
+
+    class _EnvOnlySettings:
+        @property
+        def allow_private_db_hosts(self):
+            return os.environ.get("ORBIX_ALLOW_PRIVATE_DB_HOSTS", "").strip().lower() \
+                in ("1", "true", "yes", "on")
+
+    monkeypatch.setattr(ssrf_guard, "Settings", _EnvOnlySettings)
     yield
 
 

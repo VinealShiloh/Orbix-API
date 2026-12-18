@@ -11,12 +11,6 @@
 {% if error %}
 <div class="note warn">
   <b>Could not sign in</b>{{ error }}
-  {% if show_resend %}
-  <form action="/auth/resend-verification" method="POST" class="actions" style="padding:10px 0 0">
-    <input type="hidden" name="email" value="{{ email or '' }}">
-    <button type="submit" class="btn small">Resend verification email</button>
-  </form>
-  {% endif %}
 </div>
 {% endif %}
 

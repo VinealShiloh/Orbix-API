@@ -32,11 +32,7 @@
     <label>Email</label>
     <div>
       <span class="num" style="font-size:13.5px">{{ account.email if account else user.email }}</span>
-      {% if account and account.is_verified %}
-      <div class="hint">Verified.</div>
-      {% else %}
-      <div class="hint">Not yet verified.</div>
-      {% endif %}
+      <div class="hint">Used to sign in and to reset your password.</div>
     </div>
   </div>
   {% if account and account.created_at %}

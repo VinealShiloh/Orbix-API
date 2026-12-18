@@ -48,7 +48,8 @@ CREATE TABLE users (
     full_name     VARCHAR(255),
     is_active     BOOLEAN DEFAULT TRUE,
     is_admin      BOOLEAN DEFAULT FALSE,
-    email_verified BOOLEAN DEFAULT FALSE,
+    recovery_code_hash   VARCHAR(255),
+    recovery_code_set_at TIMESTAMP WITH TIME ZONE,
     created_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at    TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     last_login_at TIMESTAMP WITH TIME ZONE,
@@ -64,6 +65,10 @@ CREATE TABLE users (
 CREATE INDEX idx_users_username ON users(username);
 CREATE INDEX idx_users_email    ON users(email);
 CREATE INDEX idx_users_deleted_at ON users(deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- One account only (migration 020). Every live row produces the same key, so
+-- the second insert fails. Partial, so a soft-deleted account can be replaced.
+CREATE UNIQUE INDEX one_account_only ON users ((true)) WHERE deleted_at IS NULL;
 
 -- ============================================================
 -- USER DATABASE CONNECTIONS
@@ -108,35 +113,6 @@ CREATE INDEX idx_user_db_connections_user ON user_database_connections(user_id);
 -- ============================================================
 -- PASSWORD RESET TOKENS
 -- ============================================================
-CREATE TABLE password_reset_tokens (
-    id         SERIAL PRIMARY KEY,
-    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    token      VARCHAR(255) UNIQUE NOT NULL,
-    otp_code   VARCHAR(6),
-    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    used_at    TIMESTAMP WITH TIME ZONE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
-CREATE INDEX idx_password_reset_token  ON password_reset_tokens(token)      WHERE used_at IS NULL;
-CREATE INDEX idx_password_reset_user   ON password_reset_tokens(user_id);
-CREATE INDEX idx_password_reset_expiry ON password_reset_tokens(expires_at) WHERE used_at IS NULL;
-
--- ============================================================
--- EMAIL VERIFICATION TOKENS
--- ============================================================
-CREATE TABLE email_verification_tokens (
-    id         SERIAL PRIMARY KEY,
-    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    token      VARCHAR(255) UNIQUE NOT NULL,
-    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    used_at    TIMESTAMP WITH TIME ZONE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
-CREATE INDEX idx_email_verify_token  ON email_verification_tokens(token)      WHERE used_at IS NULL;
-CREATE INDEX idx_email_verify_user   ON email_verification_tokens(user_id);
-CREATE INDEX idx_email_verify_expiry ON email_verification_tokens(expires_at) WHERE used_at IS NULL;
 
 -- ============================================================
 -- USER SESSIONS
@@ -423,18 +399,6 @@ GRANT EXECUTE ON FUNCTION app_current_user_id() TO orbix_app;
 
 ALTER TABLE user_database_connections ENABLE ROW LEVEL SECURITY;
 CREATE POLICY udc_user_isolation ON user_database_connections
-    FOR ALL TO orbix_app
-    USING      (user_id = app_current_user_id())
-    WITH CHECK (user_id = app_current_user_id());
-
-ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
-CREATE POLICY prt_user_isolation ON password_reset_tokens
-    FOR ALL TO orbix_app
-    USING      (user_id = app_current_user_id())
-    WITH CHECK (user_id = app_current_user_id());
-
-ALTER TABLE email_verification_tokens ENABLE ROW LEVEL SECURITY;
-CREATE POLICY evt_user_isolation ON email_verification_tokens
     FOR ALL TO orbix_app
     USING      (user_id = app_current_user_id())
     WITH CHECK (user_id = app_current_user_id());

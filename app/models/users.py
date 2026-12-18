@@ -24,14 +24,12 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     is_active = Column(Boolean, default=True, index=True)
     is_admin = Column(Boolean, default=False)
-    email_verified = Column(Boolean, default=False)
     created_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow)
     updated_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
     last_login_at = Column(TIMESTAMP(timezone=True))
     
     # Relationships
     database_connections = relationship("UserDatabaseConnection", back_populates="user", cascade="all, delete-orphan")
-    password_reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")
     generated_apis = relationship("GeneratedAPI", back_populates="user", cascade="all, delete-orphan")
     user_apis = relationship("UserAPI", back_populates="user", cascade="all, delete-orphan")
     api_keys = relationship("APIKey", back_populates="user", cascade="all, delete-orphan")
@@ -76,24 +74,6 @@ class UserDatabaseConnection(Base):
     
     def __repr__(self):
         return f"<UserDatabaseConnection(id={self.id}, name='{self.connection_name}')>"
-
-
-class PasswordResetToken(Base):
-    """Password reset token model - matches password_reset_tokens table"""
-    __tablename__ = "password_reset_tokens"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    token = Column(String(255), unique=True, nullable=False, index=True)
-    expires_at = Column(TIMESTAMP(timezone=True), nullable=False, index=True)
-    used_at = Column(TIMESTAMP(timezone=True))
-    created_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow)
-    
-    # Relationship
-    user = relationship("User", back_populates="password_reset_tokens")
-    
-    def __repr__(self):
-        return f"<PasswordResetToken(id={self.id}, user_id={self.user_id})>"
 
 
 class GeneratedAPI(Base):

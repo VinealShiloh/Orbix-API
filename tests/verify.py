@@ -123,7 +123,9 @@ def build_throwaway() -> None:
     if not example.is_file():
         _fail(".env.example is missing — a new user has nothing to copy")
 
-    _compose("down", "-v", check=False)
+    # --remove-orphans so a container left by an interrupted run does not
+    # collide with this one on the container name.
+    _compose("down", "-v", "--remove-orphans", check=False)
     (ROOT / ".env").write_text(
         example.read_text() + f"\n# added by tests/verify.py\n{ENV_EXTRA}\n"
     )
@@ -210,30 +212,21 @@ def check_first_account_is_admin() -> None:
     _ok("the first account is the admin")
 
 
-def verify_email_then_log_in(session: requests.Session, signup_html: str) -> None:
+def save_recovery_code(signup_html: str) -> str:
     """
-    Signup does not log you in. Every account must verify its email first, and
-    with no mail provider configured the only way through is the development
-    fallback, which prints the verification link in the page. That is why
-    `.env.example` must ship ENVIRONMENT=development — in production this path
-    is a locked door. The recovery-code sprint removes email entirely; when it
-    lands, this whole step should collapse to nothing.
+    Signup shows a recovery code once. If it is not on that page, a user who
+    forgets their password has only the CLI left — so this is a check, not a
+    convenience.
     """
-    m = re.search(r'/auth/verify-email\?token=([A-Za-z0-9_\-\.]+)', signup_html)
+    m = re.search(r"[0-9A-HJ-NP-TV-Z]{5}(?:-[0-9A-HJ-NP-TV-Z]{5}){4}", signup_html)
     if not m:
-        _fail(
-            "signup did not log the user in and showed no verification link — "
-            "a fresh install cannot reach its own account"
-        )
-    # The GET only renders a confirm page; the POST is what actually verifies.
-    r = session.post(f"{BASE}/auth/verify-email", data={"token": m.group(1)},
-                     timeout=30, allow_redirects=True)
-    if not r.ok:
-        _fail(f"verifying the email returned {r.status_code}")
-    if _psql(f"SELECT email_verified FROM users WHERE email = '{ACCOUNT['email']}';") != "t":
-        _fail("the verification link was accepted but the account is still unverified")
-    _ok("the account was verified")
+        _fail("signup did not show a recovery code — nothing to write down")
+    _ok("signup shows a recovery code once")
+    return m.group(0)
 
+
+def check_log_in(session: requests.Session) -> None:
+    """No email verification stands between signup and the first login."""
     r = session.post(
         f"{BASE}/auth/login",
         data={"email": ACCOUNT["email"], "password": ACCOUNT["password"]},
@@ -241,12 +234,92 @@ def verify_email_then_log_in(session: requests.Session, signup_html: str) -> Non
     )
     if not r.ok or "/auth/login" in r.url:
         _fail("logging in with the account just created failed")
-    _ok("the account can log in")
+    _ok("the account can log in with no mail provider configured")
 
     r = session.get(f"{BASE}/dashboard/", timeout=30, allow_redirects=True)
     if not r.ok or "/auth/login" in r.url:
         _fail("the dashboard is not reachable after logging in")
     _ok("the dashboard loads")
+
+
+def check_second_signup_is_refused() -> None:
+    """
+    One account, enforced by migration 020. Two different addresses must get
+    byte-identical refusals, or signup becomes a way to discover which email
+    is registered.
+    """
+    def attempt(email):
+        pw = "Another-Passw0rd-2026"
+        return requests.post(
+            f"{BASE}/auth/signup",
+            headers={"Origin": BASE, "Referer": f"{BASE}/"},
+            data={"username": "second", "email": email,
+                  "password": pw, "confirm_password": pw},
+            timeout=30, allow_redirects=False,
+        )
+
+    a = attempt("second@example.test")
+    b = attempt("a-totally-different-address@example.test")
+
+    if a.status_code != 403:
+        _fail(f"a second signup returned {a.status_code}, not 403 — one account is not enforced")
+    if _psql("SELECT count(*) FROM users;") != "1":
+        _fail("a second account was created")
+    if a.text != b.text or a.status_code != b.status_code:
+        _fail("the refusal differs between email addresses — signup leaks which are registered")
+    _ok("a second signup is refused identically whatever address is tried")
+
+
+def check_recovery_code_resets_the_password(code: str) -> str:
+    """The code sets a new password, is then spent, and issues a replacement."""
+    new_password = "Recovered-Passw0rd-2026"
+
+    def redeem(with_code, password=new_password):
+        return requests.post(
+            f"{BASE}/auth/forgot-password",
+            headers={"Origin": BASE, "Referer": f"{BASE}/"},
+            data={"email": ACCOUNT["email"], "recovery_code": with_code,
+                  "new_password": password, "confirm_password": password},
+            timeout=30, allow_redirects=True,
+        )
+
+    r = redeem(code)
+    if not r.ok:
+        _fail(f"redeeming the recovery code returned {r.status_code}")
+    m = re.search(r"[0-9A-HJ-NP-TV-Z]{5}(?:-[0-9A-HJ-NP-TV-Z]{5}){4}", r.text)
+    if not m:
+        _fail("the reset did not issue a replacement code — one reset and the account is stranded")
+    replacement = m.group(0)
+    if replacement == code:
+        _fail("the replacement code is the same as the spent one")
+    _ok("the recovery code sets a new password and issues a replacement")
+
+    # The spent code must not work twice.
+    r = redeem(code, password="Third-Passw0rd-2026")
+    if r.status_code == 200 and "forgot_password" not in r.text.lower() and re.search(
+            r"[0-9A-HJ-NP-TV-Z]{5}(?:-[0-9A-HJ-NP-TV-Z]{5}){4}", r.text):
+        _fail("a spent recovery code was accepted a second time")
+    _ok("a spent recovery code is refused")
+
+    # And the new password is the one that works.
+    s = requests.Session()
+    s.headers.update({"Origin": BASE, "Referer": f"{BASE}/"})
+    r = s.post(f"{BASE}/auth/login",
+               data={"email": ACCOUNT["email"], "password": new_password},
+               timeout=30, allow_redirects=True)
+    if not r.ok or "/auth/login" in r.url:
+        _fail("the password set by the recovery code does not work")
+    _ok("the new password works")
+    return new_password
+
+
+def check_no_mail_provider_is_configured() -> None:
+    """The point of the whole sprint: no mail settings, no mail code."""
+    r = _compose("exec", "-T", "app", "python", "-c",
+                 "import importlib; importlib.import_module('resend')", check=False)
+    if r.returncode == 0:
+        _fail("the resend package is still installed in the image")
+    _ok("no mail provider is installed or configured")
 
 
 def seed_demo_table() -> None:
@@ -357,7 +430,9 @@ def check_write_is_refused() -> None:
 
 
 def tear_down() -> None:
-    _compose("down", "-v", check=False)
+    # --remove-orphans so a container left by an interrupted run does not
+    # collide with this one on the container name.
+    _compose("down", "-v", "--remove-orphans", check=False)
     (ROOT / ".env").unlink(missing_ok=True)
     _ok("throwaway stack destroyed")
 
@@ -377,7 +452,16 @@ def main() -> None:
     check_csrf_guard()
     signup_html = sign_up(session)
     check_first_account_is_admin()
-    verify_email_then_log_in(session, signup_html)
+    recovery_code = save_recovery_code(signup_html)
+    check_log_in(session)
+    check_second_signup_is_refused()
+    check_recovery_code_resets_the_password(recovery_code)
+    check_no_mail_provider_is_configured()
+
+    # The reset ended every session, this one included. Log back in.
+    session.cookies.clear()
+    ACCOUNT["password"] = "Recovered-Passw0rd-2026"
+    check_log_in(session)
 
     seed_demo_table()
     connection_id = attach_connection(session)

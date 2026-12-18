@@ -96,7 +96,7 @@ def _get_admin_stats() -> dict:
 
         # ── Recent users ─────────────────────────────────────────
         recent_users_rows = _safe_fetchall(conn, """
-            SELECT u.id, u.username, u.email, u.is_active, u.email_verified,
+            SELECT u.id, u.username, u.email, u.is_active,
                    u.created_at,
                    COUNT(DISTINCT g.id)  AS api_count,
                    COUNT(DISTINCT c.id)  AS conn_count,
@@ -106,7 +106,7 @@ def _get_admin_stats() -> dict:
             LEFT JOIN user_database_connections c
                    ON c.user_id = u.id AND c.is_active = true
             WHERE u.deleted_at IS NULL
-            GROUP BY u.id, u.username, u.email, u.is_active, u.email_verified, u.created_at, u.is_admin
+            GROUP BY u.id, u.username, u.email, u.is_active, u.created_at, u.is_admin
             ORDER BY u.created_at DESC
             LIMIT 20
         """)
@@ -117,11 +117,10 @@ def _get_admin_stats() -> dict:
                 "username": r[1],
                 "email": r[2],
                 "is_active": r[3],
-                "email_verified": r[4],
-                "created_at": r[5].strftime("%b %d, %Y") if r[5] else "—",
-                "api_count": r[6],
-                "conn_count": r[7],
-                "is_admin": r[8],
+                "created_at": r[4].strftime("%b %d, %Y") if r[4] else "—",
+                "api_count": r[5],
+                "conn_count": r[6],
+                "is_admin": r[7],
             }
             for r in recent_users_rows
         ]

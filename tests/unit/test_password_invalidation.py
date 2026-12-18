@@ -24,7 +24,10 @@ import pytest
 
 from app.services.auth_service import AuthService
 
-PASSWORD_PATHS = ("update_password", "reset_password")
+# `reset_password` became `redeem_recovery_code` in the recovery-code
+# sprint, and the CLI added `set_password_directly`. Every path that
+# sets a password must still end every session for that account.
+PASSWORD_PATHS = ("update_password", "redeem_recovery_code", "set_password_directly")
 
 
 class FakeConn:

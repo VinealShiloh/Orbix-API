@@ -119,7 +119,9 @@ def _request():
 
 def test_every_template_was_found():
     # Without this a bad glob would make the parametrised tests vacuous.
-    assert len(ALL) >= 20, ALL
+    # 16 after the five email templates were deleted; the floor only
+    # guards against a glob that silently matches nothing.
+    assert len(ALL) >= 15, ALL
 
 
 @pytest.mark.parametrize("name", ALL)

@@ -92,20 +92,36 @@ CREATE POLICY udc_user_isolation ON user_database_connections
 -- The auth_service uses the bypass role for token lookup; this policy is
 -- only relevant if orbix_app ever queries these directly (post-login token
 -- introspection, e.g., revoke-other-tokens UI).
-ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS prt_user_isolation ON password_reset_tokens;
-CREATE POLICY prt_user_isolation ON password_reset_tokens
-    FOR ALL TO orbix_app
-    USING      (user_id = app_current_user_id())
-    WITH CHECK (user_id = app_current_user_id());
+-- Guarded 2026-12-18: migration 019 dropped this table, so on a fresh install
+-- it may never exist. A migration that touches an object a later migration
+-- removes must be able to run anyway, or no new install can ever boot.
+DO $$
+BEGIN
+    IF to_regclass('public.password_reset_tokens') IS NOT NULL THEN
+        ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
+        DROP POLICY IF EXISTS prt_user_isolation ON password_reset_tokens;
+        CREATE POLICY prt_user_isolation ON password_reset_tokens
+            FOR ALL TO orbix_app
+            USING      (user_id = app_current_user_id())
+            WITH CHECK (user_id = app_current_user_id());
+    END IF;
+END $$;
 
 -- email_verification_tokens — same pre-auth shape as password_reset_tokens
-ALTER TABLE email_verification_tokens ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS evt_user_isolation ON email_verification_tokens;
-CREATE POLICY evt_user_isolation ON email_verification_tokens
-    FOR ALL TO orbix_app
-    USING      (user_id = app_current_user_id())
-    WITH CHECK (user_id = app_current_user_id());
+-- Guarded 2026-12-18: migration 019 dropped this table, so on a fresh install
+-- it may never exist. A migration that touches an object a later migration
+-- removes must be able to run anyway, or no new install can ever boot.
+DO $$
+BEGIN
+    IF to_regclass('public.email_verification_tokens') IS NOT NULL THEN
+        ALTER TABLE email_verification_tokens ENABLE ROW LEVEL SECURITY;
+        DROP POLICY IF EXISTS evt_user_isolation ON email_verification_tokens;
+        CREATE POLICY evt_user_isolation ON email_verification_tokens
+            FOR ALL TO orbix_app
+            USING      (user_id = app_current_user_id())
+            WITH CHECK (user_id = app_current_user_id());
+    END IF;
+END $$;
 
 -- user_sessions
 -- Session validation (cookie → user) happens via the bypass role since we

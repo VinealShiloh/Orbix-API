@@ -13,7 +13,6 @@ from fastapi.templating import Jinja2Templates
 from datetime import datetime, timezone
 
 from app.services.auth_service import AuthService
-from app.services.email_service import send_password_changed_email
 from app.middleware.session import require_auth, SESSION_COOKIE_NAME
 from app.core.security import validate_password_strength
 
@@ -65,13 +64,6 @@ async def change_password(
     ok, reason = AuthService.update_password(user["id"], current_password, new_password)
     if not ok:
         return RedirectResponse(url=f"/settings?error={reason}", status_code=302)
-
-    # Fire-and-forget "your password changed" notification.
-    info = AuthService.get_user_info_by_id(user["id"])
-    if info:
-        ip = _get_client_ip(request)
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        send_password_changed_email(info["email"], info["username"], ip, ts)
 
     # The change expired every session for this account, this browser's
     # included, so /settings would land on a dead cookie. Send the user to

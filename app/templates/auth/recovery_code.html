@@ -1,0 +1,42 @@
+{% extends "_auth_base.html" %}
+{% block title %}Your recovery code{% endblock %}
+{% block heading %}Save your recovery code{% endblock %}
+{% block sub %}
+<p>
+  {% if after_reset %}
+    Your password is set. Here is a fresh recovery code — the old one is spent.
+  {% else %}
+    Your account is ready. This is the only time this code is shown.
+  {% endif %}
+</p>
+{% endblock %}
+
+{% block body %}
+<div class="note warn">
+  <b>This is shown once</b>
+  Orbix stores only a hash of this code, so it cannot be shown again or
+  recovered from a database backup. Write it down now.
+</div>
+
+<div class="ifield">
+  <span><label>Recovery code for {{ email }}</label></span>
+  <span class="wrap">
+    <input id="rc" type="text" readonly value="{{ recovery_code }}"
+           style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+                  font-size:15px;letter-spacing:.06em;text-align:center">
+  </span>
+  <span class="hint">
+    It resets your password at <code>/auth/forgot-password</code>. Using it
+    issues a new one. If you lose it, run
+    <code>python -m app.reset_password</code> on the server — that needs shell
+    access to the machine Orbix runs on.
+  </span>
+</div>
+
+<button type="button" class="btn" onclick="
+  navigator.clipboard.writeText(document.getElementById('rc').value);
+  this.textContent='Copied';">Copy to clipboard</button>
+
+<div class="auth-rule">Saved it?</div>
+<a href="/auth/login" class="btn pri">{{ i.icon('back', 15) }} Continue to sign in</a>
+{% endblock %}
