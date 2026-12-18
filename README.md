@@ -100,6 +100,7 @@ pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 | `LESSONS.md` | bugs already paid for — append-only |
 | `OPERATIONS.md` | deploy, backup, staging, incidents |
 | `CLAUDE.md` | rules for AI agents working in this repo |
+| `LICENSE` | GNU AGPL-3.0 |
 
 ## Status
 
@@ -107,3 +108,15 @@ Orbix is being reshaped from a SaaS product into an open-source, agent-native
 query layer. Billing, plan tiers, the licence server, the scheduler and the
 GraphQL proxy are all being removed. An MCP server and `/llms.txt` do not exist
 yet. `ROADMAP.md` has the plan and its open questions.
+
+## Licence
+
+[GNU AGPL-3.0](LICENSE). Copyright © 2026 Vineal Shiloh.
+
+Run it, modify it, self-host it, use it commercially — all permitted, and
+nothing you do privately creates an obligation.
+
+The one condition that matters: if you run a **modified** Orbix as a network
+service for other people, you have to publish your modifications under the
+same licence. Using unmodified Orbix to serve your own APIs triggers nothing.
+Neither does modifying it for internal use.

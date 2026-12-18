@@ -404,3 +404,19 @@ static files are served with an ETag but no max-age, so an upgraded install
 kept showing the old CSS until someone hard-reloaded.
 Reverses if: a surface needs a genuinely different environment — different
 autoescape, different filters — which a shared module would have to fight.
+
+## 2026-12-18 — Open core: AGPL-3.0 here, commercial build stays private
+Supersedes: the 2026-12-10 entry "Open source. No sale, no pricing, no
+Acquire.com listing", and PRODUCT.md's "Will NOT be a hosted SaaS"
+Why: the product is now two things. This repository is the free, self-hosted
+edition under AGPL-3.0; the commercial build — billing, plan tiers, licence
+keys — stays private in VinealShiloh/Orbix and will be hosted on Railway with
+pricing. AGPL rather than Apache because the paid offering is hosting: a
+permissive licence would let anyone resell it with private modifications,
+while AGPL leaves self-hosters completely free and only binds someone running
+a *modified* Orbix as a service. BSL was rejected because it is not open
+source, and the point of this repository is adoption.
+Reverses if: adoption stalls specifically because companies refuse AGPL — the
+usual reason — in which case Apache-2.0 with a trademark policy is the
+fallback. Changing it needs every contributor's agreement, so it gets harder
+with each merged pull request.
