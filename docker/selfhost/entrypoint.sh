@@ -103,6 +103,17 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
     }
     log "Schema applied OK"
 
+    # Demo database. Needs CREATE DATABASE and CREATE ROLE, so it runs as
+    # postgres rather than the orbix user. Same seed the compose deploy
+    # mounts into docker-entrypoint-initdb.d — one file, both deploys.
+    log "Seeding demo database…"
+    su postgres -c "psql -h 127.0.0.1 -d postgres -f /app/demo_db_seed.sql" > /tmp/demo-seed.log 2>&1 || {
+        log "demo seed failed; log:"
+        tail -40 /tmp/demo-seed.log >&2
+        exit 1
+    }
+    log "Demo database seeded OK"
+
     # Shut Postgres down — supervisord will start it fresh as the
     # supervised process.
     log "Stopping one-shot Postgres; supervisord will take over"

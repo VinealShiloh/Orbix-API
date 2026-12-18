@@ -359,6 +359,48 @@ def check_no_mail_provider_is_configured() -> None:
     _ok("no mail provider is installed or configured")
 
 
+def check_demo_connection(session: requests.Session) -> None:
+    """
+    A new account gets a demo database it can publish from immediately, and
+    that database must be on this machine.
+
+    It used to point at a host the maintainer owned, which made every install
+    depend on a machine its operator did not control. "Local" is the whole
+    point of the change, so it is asserted rather than assumed.
+    """
+    row = _psql("SELECT host, default_database, is_demo FROM "
+                "user_database_connections WHERE is_demo = true;")
+    if not row:
+        _fail("no demo connection was attached to the new account")
+    host, database, _ = row.split("|")
+    if host not in ("db", "127.0.0.1", "localhost"):
+        _fail(f"the demo database is at {host!r} — that is not this machine")
+    _ok(f"a local demo database is attached ({host}/{database})")
+
+    # And it must actually answer, not merely exist as a row.
+    cid = _psql("SELECT id FROM user_database_connections WHERE is_demo = true;")
+    r = session.get(f"{BASE}/connections/{cid}/tables", timeout=60)
+    if not r.ok:
+        _fail(f"listing the demo database's tables returned {r.status_code}")
+    body = r.text
+    if "customers" not in body or "orders" not in body:
+        _fail(f"the demo database has no seeded tables: {body[:200]}")
+    _ok("the demo database answers and holds its seeded tables")
+
+
+def check_demo_role_is_read_only() -> None:
+    """The demo should teach the read-only shape, not rely on one defence."""
+    for statement in ("INSERT INTO customers (name, email, country, signed_up) "
+                      "VALUES ('x','x@example.com','GB','2026-01-01')",
+                      "DELETE FROM orders"):
+        r = _compose("exec", "-T", "db", "psql",
+                     "-U", "orbix_demo_ro", "-d", "orbix_demo",
+                     "-tAc", statement, check=False)
+        if r.returncode == 0:
+            _fail(f"the demo role was allowed to run: {statement[:40]}")
+    _ok("the demo role cannot write to its own database")
+
+
 def seed_demo_table() -> None:
     _psql(
         f"CREATE TABLE IF NOT EXISTS {DEMO_TABLE} "
@@ -500,6 +542,9 @@ def main() -> None:
     session.cookies.clear()
     ACCOUNT["password"] = "Recovered-Passw0rd-2026"
     check_log_in(session)
+
+    check_demo_connection(session)
+    check_demo_role_is_read_only()
 
     seed_demo_table()
     connection_id = attach_connection(session)

@@ -26,6 +26,10 @@ services:
       # Schema auto-init — Postgres runs this ONLY on first boot
       # (when the data volume is empty). Safe and idempotent.
       - ./schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      # Demo data, in the same Postgres. Runs once, on first boot, when the
+      # data volume is empty — so a clone has something to publish an API
+      # from without reaching the network.
+      - ./demo_db_seed.sql:/docker-entrypoint-initdb.d/002_demo.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PLATFORM_DB_USER:-orbix} -d ${PLATFORM_DB_NAME:-orbixapi}"]
       interval: 5s

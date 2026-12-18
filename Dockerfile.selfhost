@@ -35,7 +35,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PLATFORM_DB_PORT=5432 \
     PLATFORM_DB_NAME=orbix \
     PLATFORM_DB_USER=orbix \
-    REDIS_URL=redis://127.0.0.1:6379/0
+    REDIS_URL=redis://127.0.0.1:6379/0 \
+    DEMO_DB_HOST=127.0.0.1 \
+    DEMO_DB_PORT=5432 \
+    DEMO_DB_NAME=orbix_demo \
+    DEMO_DB_USER=orbix_demo_ro \
+    DEMO_DB_PASSWORD=orbix_demo_readonly
 
 WORKDIR /app
 
@@ -65,6 +70,7 @@ RUN pip install --no-cache-dir -r requirements.lock
 # ── Application code ─────────────────────────────────────────────────
 COPY app/ ./app/
 COPY schema.sql .
+COPY demo_db_seed.sql .
 COPY migrations/ ./migrations/
 COPY scripts/ ./scripts/
 

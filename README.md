@@ -16,21 +16,31 @@ Check it is working with `docker --version`.
 ```bash
 git clone https://github.com/VinealShiloh/Orbix-API.git
 cd Orbix-API
-cp .env.example .env       # edit the secrets before starting
+cp .env.example .env       # no edits needed
 docker compose up --build
 ```
 
-That builds the app, starts Postgres and Redis, applies every migration and
-serves on port 8000. No Python install and no database setup of your own.
+That builds the app, starts Postgres and Redis, applies every migration,
+generates its own secrets and serves on port 8000. No Python install, no
+database setup, no API keys and nothing to edit first.
 
 Open <http://localhost:8000> and sign up. **The first account created becomes
-the admin** — Orbix ships no default account and no default password, so create
-yours before the instance is reachable by anyone else. Then connect your first
-database.
+the admin, and it is the only account** — Orbix ships no default credential,
+and a second signup is refused by the database. You will be shown a **recovery
+code once**: write it down. It is how you reset the password, and the only
+other way in is `docker compose exec app python -m app.reset_password` on the
+machine itself. No email is sent and none is needed.
 
-`.env.example` sets `ENVIRONMENT=development`, which is what makes the line
-above work with no mail provider configured. Read `SECURITY.md` before you put
-an instance on the internet.
+That account arrives with a small demo database already attached — invented
+customers and orders, seeded into the same Postgres, read-only, never leaving
+your machine. Publish an endpoint from it to see the shape of the thing before
+connecting a database of your own.
+
+`.env.example` ships `ENVIRONMENT=development` because the quickstart serves
+plain HTTP, and production mode uses a cookie that browsers only accept over
+HTTPS. Read `SECURITY.md` and `OPERATIONS.md` before putting an instance on
+the internet — in particular, back up `/app/secrets/secrets.json`, which holds
+the only copy of the key that decrypts your stored database credentials.
 
 | Service | URL | Purpose |
 |---|---|---|

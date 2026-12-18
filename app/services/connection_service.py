@@ -100,8 +100,9 @@ class ConnectionService:
 
         SSRF guard: user-supplied hosts must not resolve to private ranges.
         Demo DB auto-attach (is_demo=True) is exempt — those rows come from
-        DEMO_DB_* env vars set by the operator, not the user, and legitimately
-        target internal platform hostnames like `postgres-tmys.internal`.
+        DEMO_DB_* env vars set by the operator, not from a web request, and
+        the shipped demo is `db`, the compose service next door. The exemption
+        is what lets the demo work without turning the guard off globally.
         """
         if not is_demo:
             try:
