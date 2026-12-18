@@ -56,6 +56,11 @@ Reverses if: <the condition that would invalidate this>
 Nine files, no others. Created with the `/project-template` skill.
 `DESIGN.md` is a documented exception — see `DECISIONS.md`, 2026-12-10.
 
+Three are published in this public repository: `README.md`, `ARCHITECTURE.md`
+and this file. The rest are gitignored — they live on the maintainer's disk and
+are not distributed. They are still maintained under the rules below; being
+unpublished changes where they live, not whether they are kept current.
+
 | File | Class | Approval |
 |---|---|---|
 | `README.md` | replaced | no |

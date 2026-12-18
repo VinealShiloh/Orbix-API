@@ -39,3 +39,13 @@ ORBIX_COMPARISON_REPORT.md
 # Local design and tooling artefacts
 mockups/
 brag-output*/
+
+# Internal working documents — kept on disk, not published. This repository is
+# public; these hold strategy, incident history and the reasoning behind
+# decisions, which is for the maintainer rather than for users of the software.
+PRODUCT.md
+DECISIONS.md
+LESSONS.md
+OPERATIONS.md
+DESIGN.md
+ROADMAP.md

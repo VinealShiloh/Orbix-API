@@ -13,12 +13,19 @@ verb is refused at the transport layer with `405 Allow: GET`.
 
 ## Quickstart
 
+**You need Docker first.** Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
+(macOS, Windows) or Docker Engine (Linux) — nothing here installs it for you.
+Check it is working with `docker --version`.
+
 ```bash
-git clone https://github.com/VinealShiloh/Orbix.git
-cd Orbix
+git clone https://github.com/VinealShiloh/Orbix-API.git
+cd Orbix-API
 cp .env.example .env       # edit the secrets before starting
-docker-compose up --build
+docker compose up --build
 ```
+
+That builds the app, starts Postgres and Redis, applies every migration and
+serves on port 8000. No Python install and no database setup of your own.
 
 Open <http://localhost:8000>, sign up, and connect your first database.
 
@@ -93,14 +100,12 @@ pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 
 | | |
 |---|---|
-| `PRODUCT.md` | what this is, who for, and explicitly what it is not |
 | `ARCHITECTURE.md` | the seams that are not obvious from the code |
-| `ROADMAP.md` | unshipped work only |
-| `DECISIONS.md` | every decision, why, and what would reverse it — append-only |
-| `LESSONS.md` | bugs already paid for — append-only |
-| `OPERATIONS.md` | deploy, backup, staging, incidents |
 | `CLAUDE.md` | rules for AI agents working in this repo |
 | `LICENSE` | GNU AGPL-3.0 |
+
+The maintainer's working documents — product scope, the decision log, the
+lessons log, runbooks and the roadmap — are kept outside this repository.
 
 ## Status
 
