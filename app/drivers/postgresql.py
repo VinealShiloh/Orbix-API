@@ -24,6 +24,10 @@ class PostgreSQLDriver(SQLDriver):
             base += "?sslmode=require"
         return base
 
+    def timeout_connect_args(self, seconds: int) -> dict:
+        """psycopg2 passes `options` straight to the server at connect time."""
+        return {"options": f"-c statement_timeout={seconds * 1000}"}
+
     def test_connection(self, host, port, database, username, password):
         try:
             from sqlalchemy import create_engine, text

@@ -77,8 +77,17 @@ class AuthService:
             auto_username: When True the username was derived from the email,
                            so collisions get a random suffix instead of an error.
 
+        The first account ever created on an instance becomes the admin
+        (`NOT EXISTS (SELECT 1 FROM users)`). Nothing is seeded by the schema,
+        so a fresh deployment ships no credential at all. Every later signup is
+        an ordinary user.
+
         Raises:
             ValueError: "Username already exists" or "Email already exists"
+
+        ponytail: two signups racing on an empty table can both become admin
+        under READ COMMITTED. Only reachable in the seconds before the first
+        account exists; add a unique partial index if that ever matters.
         """
         import secrets as _secrets
 
@@ -119,9 +128,10 @@ class AuthService:
             # Insert user
             result = conn.execute(
                 text("""
-                    INSERT INTO users (username, email, password_hash, is_active, email_verified)
-                    VALUES (:username, :email, :password_hash, true, false)
-                    RETURNING id, username, email, created_at
+                    INSERT INTO users (username, email, password_hash, is_active, email_verified, is_admin)
+                    VALUES (:username, :email, :password_hash, true, false,
+                            NOT EXISTS (SELECT 1 FROM users))
+                    RETURNING id, username, email, created_at, is_admin
                 """),
                 {
                     "username": candidate,
@@ -134,7 +144,8 @@ class AuthService:
                 "id": result[0],
                 "username": result[1],
                 "email": result[2],
-                "created_at": result[3]
+                "created_at": result[3],
+                "is_admin": bool(result[4]),
             }
     
     @staticmethod

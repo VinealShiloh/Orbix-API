@@ -92,16 +92,17 @@ into a filter.
 
 | Artifact | Source of truth for |
 |---|---|
-| `schema.sql` | data shape (mirrors migrations 010–017) |
+| `schema.sql` | data shape (mirrors migrations 010–018) |
 | OpenAPI, per endpoint via `openapi_service.py` | API contract |
 | `requirements.lock` | dependency versions |
 | `Dockerfile`, `Dockerfile.selfhost` | runtime environment |
-| `tests/unit` — 118 cases | behaviour |
+| `tests/unit` — 250 cases | behaviour |
 
 ## Deliberate simplifications
 
 | Simplification | Ceiling | Upgrade when |
 |---|---|---|
-| `_proxy_get_impl` is `async def` with zero `await` — all DB I/O blocks the event loop | one slow query stalls the worker | concurrency becomes a measured problem; touching it means all 7 drivers |
-| `MAX_PAGE_SIZE = 1000` hardcoded at `:685` | no per-endpoint tuning | an endpoint genuinely needs a different cap |
+| `_proxy_get_impl` is `async def` with zero `await` — all DB I/O blocks the event loop | a slow query queues unrelated requests behind it; bounded since 2026-12-18 by the statement timeout, not removed by it | Sprint 0 extracts the query core as a plain `def`, which lets FastAPI thread-pool it |
+| `MAX_PAGE_SIZE = 1000` hardcoded at `:688` | no per-endpoint tuning; the whole page, CSV and Parquet included, is built in memory before anything is sent | an endpoint genuinely needs a different cap, or a response has to stream |
+| One statement timeout for every endpoint (`QUERY_TIMEOUT_SECONDS`, 30s) | an expensive query is capped in time, never in cost | a single endpoint legitimately needs longer than the instance-wide cap |
 | Cloud drivers subclass core drivers for name and port only | diverging cloud behaviour needs real overrides | a provider's wire behaviour actually differs |

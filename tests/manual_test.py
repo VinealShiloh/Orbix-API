@@ -21,8 +21,9 @@ from dataclasses import dataclass, field
 
 DEFAULT_BASE = "https://orbixapi.com"
 
-TEST_EMAIL    = "admin@orbixapi.com"
-TEST_PASSWORD = "Test123456"
+# Credentials of an account you created yourself. Orbix seeds none.
+TEST_EMAIL    = ""
+TEST_PASSWORD = ""
 TEST_DB_URL   = ""          # leave blank to skip connection tests; e.g. "postgresql://user:pass@localhost/mydb"
 
 # ─── Helpers ───────────────────────────────────────────────────────────────

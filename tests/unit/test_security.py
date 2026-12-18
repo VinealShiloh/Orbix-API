@@ -195,3 +195,13 @@ class TestJwt:
         # Tiny pause to make sure clock skew isn't an issue
         time.sleep(0.01)
         assert verify_jwt_token(tok) is None
+
+
+# ── .env.example must actually boot ──────────────────────────────────────────
+# The README's quickstart is `cp .env.example .env && docker compose up`. An
+# empty DEMO_DB_PORT= in that file failed int parsing and the app never
+# started, so the documented first-run path was broken end to end.
+
+def test_blank_demo_db_port_falls_back_to_default():
+    from app.core.config import Settings
+    assert Settings(demo_db_port="").demo_db_port == 5432

@@ -19,6 +19,10 @@ class SQLServerDriver(SQLDriver):
         from urllib.parse import quote_plus
         return f"mssql+pymssql://{quote_plus(str(username))}:{quote_plus(str(password))}@{host}:{port}/{database}"
 
+    def timeout_connect_args(self, seconds: int) -> dict:
+        """pymssql `timeout` is the per-query timeout in seconds."""
+        return {"timeout": seconds}
+
     def test_connection(self, host, port, database, username, password):
         try:
             from sqlalchemy import create_engine, text

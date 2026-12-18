@@ -128,11 +128,11 @@ def _get_admin_stats() -> dict:
 
         # ── Top endpoints by request volume ──────────────────────
         top_endpoints_rows = _safe_fetchall(conn, """
-            SELECT endpoint, COUNT(*) AS hits,
+            SELECT path AS endpoint, COUNT(*) AS hits,
                    COALESCE(ROUND(AVG(response_time_ms)), 0) AS avg_ms
             FROM api_logs
             WHERE timestamp >= NOW() - INTERVAL '7 days'
-            GROUP BY endpoint
+            GROUP BY path
             ORDER BY hits DESC
             LIMIT 10
         """)

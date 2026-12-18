@@ -368,17 +368,10 @@ CREATE TRIGGER update_generated_apis_updated_at
 
 -- ============================================================
 -- INITIAL DATA
--- Default admin account — change password immediately in production
--- Password: Test123456
+-- None. Orbix ships no account and no default password.
+-- The first account created through signup becomes the admin — see
+-- AuthService.create_user in app/services/auth_service.py.
 -- ============================================================
-INSERT INTO users (username, password_hash, email, is_admin, email_verified)
-VALUES (
-    'admin',
-    '$pbkdf2-sha256$29000$gjAmxJgT4lyLMaaU8n4vRQ$NwnU5/2OwilfGYCnwe7MQz119B2Cbs7UDFli3Z.1kWc',
-    'admin@orbixapi.com',
-    TRUE,
-    TRUE
-) ON CONFLICT (username) DO NOTHING;
 
 -- ============================================================
 -- ROW-LEVEL SECURITY  (migration 015)

@@ -7,10 +7,6 @@ with filtering, sorting, pagination and column selection — in JSON, CSV or
 Parquet. Nothing you declare can write to your database: every mutating HTTP
 verb is refused at the transport layer with `405 Allow: GET`.
 
-> **Licence: none yet.** This repository has no LICENSE file, which means all
-> rights are reserved. Treat it as source-available-to-look-at until one is
-> added. See `ROADMAP.md`.
-
 ## Quickstart
 
 **You need Docker first.** Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
@@ -27,7 +23,14 @@ docker compose up --build
 That builds the app, starts Postgres and Redis, applies every migration and
 serves on port 8000. No Python install and no database setup of your own.
 
-Open <http://localhost:8000>, sign up, and connect your first database.
+Open <http://localhost:8000> and sign up. **The first account created becomes
+the admin** — Orbix ships no default account and no default password, so create
+yours before the instance is reachable by anyone else. Then connect your first
+database.
+
+`.env.example` sets `ENVIRONMENT=development`, which is what makes the line
+above work with no mail provider configured. Read `SECURITY.md` before you put
+an instance on the internet.
 
 | Service | URL | Purpose |
 |---|---|---|
@@ -82,7 +85,7 @@ A multi-arch all-in-one image publishes to GHCR on every green `main`.
 
 ```bash
 source venv/bin/activate       # always; tests assume the venv
-pytest tests/unit              # 118 cases
+pytest tests/unit              # 249 cases
 pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 ```
 
@@ -101,6 +104,7 @@ pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 | | |
 |---|---|
 | `ARCHITECTURE.md` | the seams that are not obvious from the code |
+| `SECURITY.md` | what Orbix protects against, what it does not, how to report a hole |
 | `CLAUDE.md` | rules for AI agents working in this repo |
 | `LICENSE` | GNU AGPL-3.0 |
 
@@ -110,9 +114,9 @@ lessons log, runbooks and the roadmap — are kept outside this repository.
 ## Status
 
 Orbix is being reshaped from a SaaS product into an open-source, agent-native
-query layer. Billing, plan tiers, the licence server, the scheduler and the
-GraphQL proxy are all being removed. An MCP server and `/llms.txt` do not exist
-yet. `ROADMAP.md` has the plan and its open questions.
+query layer. Billing, plan tiers and the licence server are gone from this
+edition. The scheduler and the GraphQL proxy are still present and still being
+removed. An MCP server and `/llms.txt` do not exist yet.
 
 ## Licence
 

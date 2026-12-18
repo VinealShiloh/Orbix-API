@@ -108,7 +108,7 @@ class Settings(BaseSettings):
 
     # Demo Database (optional — leave blank to disable auto-connect on signup)
     demo_db_host: str = Field(default="")
-    demo_db_port: int = Field(default=5432)       # always has a default — never blank
+    demo_db_port: int = Field(default=5432)
     demo_db_name: str = Field(default="railway")
     demo_db_user: str = Field(default="")
     demo_db_password: str = Field(default="")
@@ -136,6 +136,12 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=20)
     db_pool_timeout: int = Field(default=30)
     db_pool_recycle: int = Field(default=3600)
+
+    # Hard ceiling on one query against a USER's database, in seconds. Each
+    # driver turns this into its dialect's own statement timeout, applied by
+    # the database server, so a slow query is cancelled rather than holding a
+    # worker. 0 disables it (the pre-2026-12-18 behaviour).
+    query_timeout_seconds: int = Field(default=30)
     
     # Logging
     log_level: str = Field(default="INFO")
@@ -146,6 +152,17 @@ class Settings(BaseSettings):
     sentry_dsn: str = Field(default="")
     sentry_traces_sample_rate: float = Field(default=0.0)
     
+    @field_validator("demo_db_port", mode="before")
+    @classmethod
+    def blank_port_means_default(cls, v):
+        """
+        `.env.example` ships DEMO_DB_PORT= blank, because the demo database is
+        optional and the file tells you to blank it out to disable the feature.
+        An empty string in .env overrides the default and fails int parsing, so
+        the documented quickstart would not boot at all. Treat blank as unset.
+        """
+        return 5432 if v == "" else v
+
     @field_validator("environment")
     @classmethod
     def validate_environment(cls, v: str) -> str:

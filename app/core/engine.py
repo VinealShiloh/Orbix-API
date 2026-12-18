@@ -175,6 +175,14 @@ def get_user_database_engine(
         if url in _user_engines:
             return _user_engines[url]
 
+        # Server-side statement timeout, in the user's own database's dialect.
+        # Without it one slow query against a large unindexed table holds a
+        # worker open indefinitely — a reliability bug for self-hosters and a
+        # denial-of-service surface for anyone exposing an endpoint publicly.
+        connect_args = {}
+        if settings.query_timeout_seconds > 0:
+            connect_args = driver.timeout_connect_args(settings.query_timeout_seconds)
+
         engine = create_engine(
             url,
             poolclass=QueuePool,
@@ -184,6 +192,7 @@ def get_user_database_engine(
             pool_recycle=3600,
             pool_pre_ping=True,
             echo=False,
+            connect_args=connect_args,
         )
         _user_engines[url] = engine
         return engine

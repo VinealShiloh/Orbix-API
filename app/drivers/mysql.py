@@ -19,6 +19,14 @@ class MySQLDriver(SQLDriver):
         from urllib.parse import quote_plus
         return f"mysql+pymysql://{quote_plus(str(username))}:{quote_plus(str(password))}@{host}:{port}/{database}?charset=utf8mb4"
 
+    def timeout_connect_args(self, seconds: int) -> dict:
+        """
+        MySQL 5.7.8+ / MariaDB 10.1+. init_command runs once per pooled
+        connection; max_execution_time is in milliseconds and caps SELECTs
+        only, which is every query Orbix issues.
+        """
+        return {"init_command": f"SET SESSION max_execution_time={seconds * 1000}"}
+
     def test_connection(self, host, port, database, username, password):
         try:
             import pymysql

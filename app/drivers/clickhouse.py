@@ -26,6 +26,15 @@ class ClickHouseDriver(SQLDriver):
             base += "?secure=true"
         return base
 
+    def timeout_connect_args(self, seconds: int) -> dict:
+        """
+        clickhouse_connect routes any keyword it does not recognise into the
+        session settings (see create_client's generic_args handling), so this
+        becomes the server setting of the same name. ClickHouse counts
+        max_execution_time in seconds, not milliseconds.
+        """
+        return {"max_execution_time": seconds}
+
     def test_connection(self, host, port, database, username, password):
         try:
             import clickhouse_connect

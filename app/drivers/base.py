@@ -191,6 +191,21 @@ class SQLDriver(BaseDriver):
     def needs_order_for_pagination(self) -> bool:
         return False
 
+    def timeout_connect_args(self, seconds: int) -> Dict[str, Any]:
+        """
+        SQLAlchemy `connect_args` that make the server cancel any statement
+        running longer than `seconds`. Applied once, centrally, in
+        app.core.engine.get_user_database_engine — never per call site.
+
+        Server-side on purpose: a client-side timeout abandons the socket but
+        leaves the query burning CPU on the user's database. Cloud variants
+        inherit their dialect's implementation unchanged.
+
+        Default is {} — a dialect with no implementation gets no timeout
+        rather than a silently wrong one.
+        """
+        return {}
+
     @abstractmethod
     def build_insert(
         self, fq_table: str, col_list: str, val_list: str,
