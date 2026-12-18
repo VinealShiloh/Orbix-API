@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The one Jinja environment the whole app renders through.
 
 Every route module used to build its own ``Jinja2Templates`` — ten of them,

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Smoke checks the CI gate runs on every push / PR. No DB, no network, no
 secrets — purely structural validation that the codebase hasn't regressed:

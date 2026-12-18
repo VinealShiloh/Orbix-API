@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every template renders, and only one page is still on the old front end.
 
 There was no test that loaded a page. Templates were verified by looking at

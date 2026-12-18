@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 OrbixAPI — Rate Limit Response Headers
 Tracks per-API-key request counts in a 60-second sliding window and injects

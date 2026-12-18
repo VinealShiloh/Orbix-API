@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jinja values must never be interpolated into an inline event handler.
 
 Autoescaping does not help here: markupsafe turns ' into &#39;, the browser

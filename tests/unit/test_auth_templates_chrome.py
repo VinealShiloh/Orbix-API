@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pre-login screens use the app's own chrome, not a second design system.
 
 Before this, the nine auth pages and the marketing site each carried their own

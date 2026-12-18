@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Migration-runner regression test — needs a live Postgres it can CREATE DATABASE on.
 

@@ -1,3 +1,6 @@
+# Orbix — a read-only API layer over SQL databases
+# Copyright © 2026 Vineal Shiloh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Unit tests for app.routes.api_proxy pure helpers — the SQL-safety and
 filter-parsing functions that gate every public API request. These are
