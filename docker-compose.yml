@@ -74,7 +74,7 @@ services:
       # Secrets generated on first boot. This volume holds the only copy of
       # the key that decrypts stored database credentials — `docker compose
       # down -v` destroys it along with the database, which is consistent, but
-      # back it up separately before you rely on a dump. See OPERATIONS.md.
+      # back it up separately before you rely on a dump. See README.md.
       - orbix_secrets:/app/secrets
 
 volumes:

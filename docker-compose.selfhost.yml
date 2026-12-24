@@ -40,7 +40,7 @@ services:
       # Secrets generated on first boot. Its own volume, not the Postgres data
       # directory — a stray file in PGDATA can stop Postgres initialising.
       # This holds the only copy of the key that decrypts stored database
-      # credentials; back it up separately. See OPERATIONS.md.
+      # credentials; back it up separately. See README.md.
       - orbix-secrets:/app/secrets
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]

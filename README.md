@@ -24,10 +24,10 @@ That builds the app, starts Postgres and Redis, applies every migration,
 generates its own secrets and serves on port 8000. No Python install, no
 database setup, no API keys and nothing to edit first.
 
-Open <http://localhost:8000> and sign up. **The first account created becomes
-the admin, and it is the only account** — Orbix ships no default credential,
-and a second signup is refused by the database. You will be shown a **recovery
-code once**: write it down. It is how you reset the password, and the only
+Open <http://localhost:8000> and sign up with your own email and password.
+**That account is the admin, and the only account on this install.** There is
+no default password to look up or change. You will be shown a **recovery code
+once**: write it down. It is how you reset the password, and the only
 other way in is `docker compose exec app python -m app.reset_password` on the
 machine itself. No email is sent and none is needed.
 
@@ -38,9 +38,19 @@ connecting a database of your own.
 
 `.env.example` ships `ENVIRONMENT=development` because the quickstart serves
 plain HTTP, and production mode uses a cookie that browsers only accept over
-HTTPS. Read `SECURITY.md` and `OPERATIONS.md` before putting an instance on
-the internet — in particular, back up `/app/secrets/secrets.json`, which holds
-the only copy of the key that decrypts your stored database credentials.
+HTTPS.
+
+**Before putting an instance on the internet**, read `SECURITY.md`, then:
+
+- put it behind a reverse proxy that terminates HTTPS, and set
+  `ENVIRONMENT=production` in `.env`
+- set a real `PLATFORM_DB_PASSWORD` in `.env` before the first start
+- back up the generated keys, separately from the database. They are the only
+  thing that can decrypt your stored database credentials:
+
+  ```bash
+  docker compose cp app:/app/secrets/secrets.json ../orbix-secrets.json
+  ```
 
 | Service | URL | Purpose |
 |---|---|---|
@@ -89,13 +99,30 @@ docker-compose down -v         # stop and wipe
 docker-compose logs -f app     # tail logs
 ```
 
-A multi-arch all-in-one image publishes to GHCR on every green `main`.
+### Without cloning
+
+An all-in-one image — app, Postgres and Redis in one container, for amd64 and
+arm64 — is published to GHCR from `main`:
+
+```bash
+docker run -d --name orbix -p 8000:8000 \
+  -v orbix-data:/var/lib/postgresql/data \
+  -v orbix-secrets:/app/secrets \
+  ghcr.io/vinealshiloh/orbix:selfhost
+```
+
+Keep both volumes: one holds the data, the other the keys that decrypt it. See
+[docker/selfhost/README.md](docker/selfhost/README.md) for backups and upgrades.
 
 ## Development
 
+Needs Python 3.13. The unit tests use no database and no network.
+
 ```bash
-source venv/bin/activate       # always; tests assume the venv
-pytest tests/unit              # 249 cases
+python3.13 -m venv venv        # once
+source venv/bin/activate       # every time; tests assume the venv
+pip install -r requirements.lock
+pytest tests/unit
 pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 ```
 
@@ -118,15 +145,11 @@ pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
 | `CLAUDE.md` | rules for AI agents working in this repo |
 | `LICENSE` | GNU AGPL-3.0 |
 
-The maintainer's working documents — product scope, the decision log, the
-lessons log, runbooks and the roadmap — are kept outside this repository.
-
 ## Status
 
-Orbix is being reshaped from a SaaS product into an open-source, agent-native
-query layer. Billing, plan tiers and the licence server are gone from this
-edition. The scheduler and the GraphQL proxy are still present and still being
-removed. An MCP server and `/llms.txt` do not exist yet.
+Working today: REST endpoints, an OpenAPI spec for each one, API keys,
+analytics and scheduled snapshot refreshes. GraphQL is experimental and its
+routes will change.
 
 ## Licence
 
