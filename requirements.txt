@@ -39,5 +39,5 @@ uvicorn>=0.27
 clickhouse-connect>=0.7
 pyarrow>=14.0,<20
 pytest>=7.4
-httpx>=0.25
+httpx>=0.29.0
 pytest-asyncio>=0.23
