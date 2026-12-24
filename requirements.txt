@@ -28,7 +28,7 @@ python-multipart>=0.0.9
 pytz
 pymssql>=2.2
 redis>=4.6,<8
-requests>=2.31
+requests>=2.34.2
 sentry-sdk[fastapi]>=2,<3
 elasticsearch>=8.10,<9
 SQLAlchemy>=2.0,<3
