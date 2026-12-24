@@ -196,7 +196,6 @@ async def create_api(
     auth_type: str = Form("api_key"),
     column_spec: Optional[str] = Form(None),
     default_format: str = Form("json"),
-    graphql_enabled: Optional[str] = Form(None),
 ):
     """Create a new API"""
     try:
@@ -278,7 +277,6 @@ async def create_api(
             allowed_columns=allowed_columns,
             default_format=default_format,
             version=version,
-            graphql_enabled=bool(graphql_enabled),
             column_aliases=column_aliases,
         )
 

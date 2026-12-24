@@ -211,7 +211,6 @@ class APIService:
         allowed_columns: Optional[List[str]] = None,
         default_format: str = "json",
         version: int = 1,
-        graphql_enabled: bool = False,
         column_aliases: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
@@ -251,13 +250,13 @@ class APIService:
                 INSERT INTO generated_apis (
                     user_id, connection_id, api_name, schema_name,
                     table_name, base_path, version, enabled_methods, auth_type,
-                    allowed_columns, column_aliases, default_format, graphql_enabled,
+                    allowed_columns, column_aliases, default_format,
                     is_active, created_at, updated_at
                 )
                 VALUES (
                     :user_id, :connection_id, :api_name, :schema_name,
                     :table_name, :base_path, :version, :enabled_methods, :auth_type,
-                    :allowed_columns, CAST(:column_aliases AS JSONB), :default_format, :graphql_enabled,
+                    :allowed_columns, CAST(:column_aliases AS JSONB), :default_format,
                     true, NOW(), NOW()
                 )
                 RETURNING id, api_name, base_path, created_at, version
@@ -278,7 +277,6 @@ class APIService:
                     "allowed_columns": allowed_columns,
                     "column_aliases":  aliases_to_persist,
                     "default_format":  default_format if default_format in ("json", "csv", "parquet") else "json",
-                    "graphql_enabled": graphql_enabled,
                 }
             ).fetchone()
 
@@ -289,7 +287,6 @@ class APIService:
                 "created_at":      result[3],
                 "version":         result[4],
                 "enabled_methods": enabled_methods,
-                "graphql_enabled": graphql_enabled,
             }
     
     @staticmethod
@@ -380,7 +377,6 @@ class APIService:
                     ga.created_at,
                     udc.connection_name,
                     ga.version,
-                    ga.graphql_enabled,
                     ga.allowed_columns,
                     ga.column_aliases,
                     ga.default_format
@@ -410,10 +406,9 @@ class APIService:
                 "created_at":      result[9],
                 "connection_name": result[10],
                 "version":         result[11] if result[11] is not None else 1,
-                "default_format":  result[15] or "json",
-                "graphql_enabled": bool(result[12]) if result[12] is not None else False,
-                "allowed_columns": result[13],
-                "column_aliases":  result[14] or {},
+                "default_format":  result[14] or "json",
+                "allowed_columns": result[12],
+                "column_aliases":  result[13] or {},
             }
     
     @staticmethod
@@ -711,47 +706,3 @@ class APIService:
     def invalidate_api_cache(base_path: str):
         """Evict a cached API config immediately (call on delete/toggle/update)."""
         _cache_invalidate(base_path)
-
-    @staticmethod
-    def get_active_apis_by_username(username: str) -> List[Dict[str, Any]]:
-        """
-        Return full API configs (including decrypted credentials) for all active
-        APIs belonging to *username*.  Used by the GraphQL proxy to build per-user
-        schemas.  Results leverage the existing get_api_by_base_path cache so
-        repeated calls within the TTL window are free.
-        """
-        engine = get_platform_engine()
-
-        with engine.connect() as conn:
-            # 1. Resolve username → user_id
-            user_row = conn.execute(
-                text("SELECT id FROM users WHERE username = :username"),
-                {"username": username.lower()},
-            ).fetchone()
-            if not user_row:
-                return []
-
-            user_id = user_row[0]
-
-            # 2. Get base_paths for GraphQL-enabled active APIs only
-            rows = conn.execute(
-                text("""
-                    SELECT ga.base_path
-                    FROM   generated_apis ga
-                    JOIN   user_database_connections udc ON ga.connection_id = udc.id
-                    WHERE  ga.user_id         = :user_id
-                    AND    ga.is_active        = true
-                    AND    ga.graphql_enabled  = true
-                    AND    udc.is_active       = true
-                    ORDER  BY ga.created_at DESC
-                """),
-                {"user_id": user_id},
-            ).fetchall()
-
-        # 3. Reuse cached get_api_by_base_path for full credentials
-        apis = []
-        for (base_path,) in rows:
-            api = APIService.get_api_by_base_path(base_path)
-            if api:
-                apis.append(api)
-        return apis

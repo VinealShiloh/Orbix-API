@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.engine import close_all_engines, get_platform_engine
 from app.core.logging_config import setup_logging
-from app.routes import auth, dashboard, connections, generator, api_proxy, docs, api_keys, analytics, graphql_proxy, scheduler, admin, settings as settings_routes
+from app.routes import auth, dashboard, connections, generator, api_proxy, docs, api_keys, analytics, scheduler, admin, settings as settings_routes
 from app.middleware.session import SessionMiddleware
 
 # Configure logging before anything emits a record, then wire up Sentry.
@@ -48,13 +48,12 @@ class CsrfMiddleware(BaseHTTPMiddleware):
 
     Exempted paths (prefix-matched):
       /api/*           — REST API proxy, API-key authenticated
-      /graphql/*       — GraphQL proxy, API-key authenticated
     """
 
     from urllib.parse import urlparse as _urlparse
 
     # Routes used by external clients — no CSRF check needed
-    _EXEMPT_PREFIXES = ("/api/", "/graphql/", "/auth/token")
+    _EXEMPT_PREFIXES = ("/api/", "/auth/token")
     _GUARDED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
     async def dispatch(self, request: Request, call_next):
@@ -308,7 +307,6 @@ app.include_router(scheduler.router, tags=["Scheduler"])          # must be befo
 app.include_router(api_proxy.router, prefix="/api", tags=["Generated APIs"])
 app.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 app.include_router(docs.router, prefix="/docs", tags=["Documentation"])
-app.include_router(graphql_proxy.router, prefix="/graphql", tags=["GraphQL APIs"])
 app.include_router(admin.router, prefix="/monitoring", tags=["Monitoring"])
 app.include_router(settings_routes.router, prefix="/settings", tags=["Account Settings"])
 

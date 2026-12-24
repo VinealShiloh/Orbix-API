@@ -29,16 +29,6 @@
                   data-copy-target="success-endpoint" data-copy-path="{{ api.base_path }}">Copy</button>
         </td>
       </tr>
-      {% if api.graphql_enabled %}
-      <tr>
-        <td class="k">GraphQL</td>
-        <td>
-          <span class="path" id="success-gql-endpoint">/graphql/{{ user.username }}</span>
-          <button type="button" class="btn js-copy-endpoint"
-                  data-copy-target="success-gql-endpoint" data-copy-path="/graphql/{{ user.username }}">Copy</button>
-        </td>
-      </tr>
-      {% endif %}
       <tr>
         <td class="k">Source</td>
         <td><span class="path">{{ api.schema_name }}.{{ api.table_name }}</span>
