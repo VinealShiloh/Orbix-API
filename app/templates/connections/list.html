@@ -1,0 +1,539 @@
+{% extends "_base.html" %}
+{% set active_page = "databases" %}
+{% set success_msg = request.query_params.get('success') %}
+{% set error_msg = request.query_params.get('error') %}
+{% set notice_msg = request.query_params.get('notice') or request.query_params.get('info') %}
+
+{% block title %}Databases{% endblock %}
+
+{% block subtitle %}
+<p>Connected databases, each read through a role that should hold
+<code style="font-family:var(--mono);font-size:13px">SELECT</code> and nothing else.
+Orbix opens no other kind of session.</p>
+{% endblock %}
+
+{% block actions %}
+<div style="display:flex;gap:9px">
+  <button type="button" class="btn" id="btn-tab-add-top">Browse engines</button>
+  <a class="btn pri" href="/connections/add" style="text-decoration:none">Add a database</a>
+</div>
+{% endblock %}
+
+{% block body %}
+
+{% if notice_msg %}
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Note</b>{{ notice_msg }}
+</div>
+{% endif %}
+
+{# Written to by the test-connection and delete actions. #}
+<div class="note" id="action-note" hidden><b id="action-note-label">Result</b><span id="action-note-text"></span></div>
+
+<dl class="figures">
+  <div>
+    <dt>Databases</dt>
+    <dd>{{ connections | length }}</dd>
+  </div>
+  <div>
+    <dt>Connected</dt>
+    <dd>{{ connections | selectattr('last_connection_status', 'equalto', 'connected') | list | length }}</dd>
+  </div>
+  <div class="warn">
+    <dt>Degraded</dt>
+    <dd>{{ connections | selectattr('last_connection_status', 'equalto', 'failed') | list | length }}</dd>
+  </div>
+  <div>
+    <dt>Engines</dt>
+    <dd>{{ sql_databases | length }}</dd>
+  </div>
+</dl>
+
+<div class="toolbar">
+  <label>View</label>
+  <button type="button" class="btn" id="tab-btn-connections">Connections</button>
+  <button type="button" class="btn" id="tab-btn-add">Add new</button>
+  <span class="sp"></span>
+  <span style="color:var(--mute)">{{ connections | length }} connection{{ '' if connections | length == 1 else 's' }}</span>
+</div>
+
+{# ── Panel: the connection ledger ─────────────────────────────── #}
+<div id="panel-connections">
+
+  {% if connections %}
+  <div class="panel">
+    <div class="hd">
+      <h2>Connections</h2>
+      <span style="font-family:var(--sans);font-size:12px;color:var(--mute)">Newest first</span>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Connection</th>
+        <th>Engine</th>
+        <th class="r">Tests run</th>
+        <th>Last tested</th>
+        <th>State</th>
+        <th></th>
+      </tr></thead>
+      <tbody>
+        {% for conn in connections %}
+        <tr{% if conn.last_connection_status == 'failed' %} class="flag"{% endif %}>
+          <td>
+            <span class="path">{{ conn.connection_name }}</span>
+            <span class="sub">
+              <span class="num">{{ conn.host }}:{{ conn.port }}</span>
+              · database <span class="num">{{ conn.default_database }}</span>
+              · user <span class="num">{{ conn.username }}</span>
+              {% if conn.is_demo %}· <span class="state off">Managed</span>{% endif %}
+            </span>
+            {#- Privileges are an administrator's concern: shown only to them. -#}
+            {% if user and user.is_admin %}
+              {% set priv = conn.role_privileges %}
+              <span class="sub">
+                {% if not priv %}
+                  <span class="state off">Privileges not checked</span>
+                {% elif priv.is_superuser %}
+                  <span class="state bad">Superuser</span> — holds every privilege
+                {% elif priv.can_write %}
+                  <span class="state bad">Role can write</span>
+                  <span class="num">{{ priv.write_privileges | join(', ') }}</span>
+                {% else %}
+                  <span class="state ok">Role read-only</span>
+                {% endif %}
+              </span>
+            {% endif %}
+          </td>
+          <td>{{ conn.db_type_name }}</td>
+          <td class="r num">{{ conn.connection_test_count or 0 }}</td>
+          <td>
+            {% if conn.last_connected_at %}
+            <span class="num">{{ conn.last_connected_at.strftime('%Y-%m-%d %H:%M') }}</span>
+            <span class="sub">
+              {%- if conn.last_connection_status == 'connected' %}Succeeded
+              {%- elif conn.last_connection_status == 'failed' %}Failed
+              {%- else %}Status unknown{% endif -%}
+            </span>
+            {% else %}
+            <span class="num">—</span>
+            <span class="sub">Never tested</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if conn.last_connection_status == 'connected' %}
+            <span class="state ok">Active</span>
+            {% elif conn.last_connection_status == 'failed' %}
+            <span class="state bad">Degraded</span>
+            {% else %}
+            <span class="state off">Unknown</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap;font-family:var(--sans);font-size:12px">
+            <button type="button" class="btn js-view-tables" data-conn-id="{{ conn.id }}">Tables</button>
+            <button type="button" class="btn js-test-conn" data-conn-id="{{ conn.id }}">Test</button>
+            {# Demo DB is operator-managed — hide edit/delete to match the
+               backend's update/delete refusal. #}
+            {% if not conn.is_demo %}
+            <a class="btn" href="/connections/{{ conn.id }}/edit" style="text-decoration:none">Manage</a>
+            <button type="button" class="btn danger js-delete-conn"
+                    data-conn-id="{{ conn.id }}" data-conn-name="{{ conn.connection_name }}">Delete</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <h3>No connections yet</h3>
+    <p>A connection is one SQL database, reached with one set of credentials, read through one
+    role. Add the first one and Orbix will read its schemas to learn which tables exist.</p>
+    <a class="btn pri" href="/connections/add" style="text-decoration:none">Add a database</a>
+    <button type="button" class="btn" id="btn-tab-add-empty">Browse engines</button>
+  </div>
+  {% endif %}
+</div>
+
+{# ── Panel: the engine catalog ────────────────────────────────── #}
+<div id="panel-add" hidden>
+  <div class="panel">
+    <div class="hd">
+      <h2>Add new</h2>
+      <span style="font-family:var(--sans);font-size:12px;color:var(--mute)">{{ sql_databases | length }} engines</span>
+    </div>
+
+    <div class="toolbar">
+      <label for="db-search">Filter</label>
+      <input id="db-search" type="text" autocomplete="off" placeholder="Search engines…" style="max-width:280px">
+      <button type="button" class="btn" id="db-search-clear" hidden>Clear</button>
+    </div>
+
+    {# A catalogue is browsed, not read down a column. Cards instead of a
+       ledger: name, what it is, the port you will need. The description
+       column is gone (owner's call, 2026-12-14).
+       The JS filter keys off #db-grid .db-row and the data- attributes, so
+       those names are load-bearing -- it sets .hidden on each row. #}
+    <div id="db-grid" class="engines">
+      {% for key, db in sql_databases.items() %}
+      <div class="engine db-row"
+           data-db-name="{{ db.name|lower }}"
+           data-db-key="{{ key }}"
+           data-db-label="{{ db.name }}"
+           data-db-port="{{ db.default_port }}">
+        <div class="engine-top">
+          <span class="engine-mark" aria-hidden="true">{{ db.name[0]|upper }}</span>
+          <span class="engine-name">{{ db.name }}</span>
+        </div>
+        {% if db.tagline %}<p class="engine-tag">{{ db.tagline }}</p>{% endif %}
+        <div class="engine-foot">
+          <span class="engine-port" title="Default port">:{{ db.default_port }}</span>
+          <button type="button" class="btn db-card" data-db-key="{{ key }}">Connect</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div id="db-no-results" class="empty" hidden>
+      <h3>No engines match</h3>
+      <p>Nothing in the catalog matches “<span id="db-no-results-q" class="num"></span>”.</p>
+    </div>
+  </div>
+</div>
+
+{# ── Tables dialog ────────────────────────────────────────────── #}
+<dialog id="tables-modal" style="max-width:860px;width:92%;background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);padding:22px 26px 26px">
+  <div class="hd" style="padding-bottom:8px;border-bottom:1px solid var(--rule)">
+    <h2 id="modal-connection-name">Tables</h2>
+    <button type="button" class="btn" id="tables-modal-close">Close</button>
+  </div>
+  <div id="tables-content" style="max-height:60vh;overflow-y:auto;margin-top:6px"></div>
+</dialog>
+
+{# ── Connect dialog (the tile catalog's create form) ───────────── #}
+<dialog id="connect-modal" style="max-width:720px;width:92%;background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);padding:22px 26px 26px">
+  <div class="hd" style="padding-bottom:8px;border-bottom:1px solid var(--rule)">
+    <h2 id="modal-db-name">Database connection</h2>
+    <button type="button" class="btn" id="connect-modal-close">Close</button>
+  </div>
+
+  <form id="connect-form" method="POST" action="/connections/connect">
+    <input type="hidden" name="db_type" id="modal-db-type" value="postgresql">
+
+    <div class="field">
+      <label for="modal-connection-name-input">Name <b>*</b><span>Shown in the connection list and in logs.</span></label>
+      <div><input id="modal-connection-name-input" name="connection_name" type="text" required placeholder="Production Database"></div>
+    </div>
+
+    <div class="field">
+      <label for="modal-host">Host <b>*</b></label>
+      <div><input id="modal-host" name="host" type="text" required placeholder="db.example.com" value="localhost"></div>
+    </div>
+
+    <div class="field">
+      <label for="modal-port">Port <b>*</b></label>
+      <div><input id="modal-port" name="port" type="number" required style="max-width:140px"></div>
+    </div>
+
+    <div class="field">
+      <label for="modal-database">Database <b>*</b></label>
+      <div><input id="modal-database" name="default_database" type="text" required placeholder="myapp_db"></div>
+    </div>
+
+    <div class="field">
+      <label for="modal-username">Username <b>*</b></label>
+      <div><input id="modal-username" name="username" type="text" required placeholder="orbix_ro"></div>
+    </div>
+
+    <div class="field">
+      <label for="modal-password">Password <b>*</b><span>Encrypted at rest; never shown again after save.</span></label>
+      <div>
+        <input id="modal-password" name="password" type="password" required placeholder="••••••••">
+        <div class="hint"><button type="button" class="btn" id="modal-password-toggle">Show password</button></div>
+      </div>
+    </div>
+
+    <div class="note" id="modal-test-result" hidden><b id="modal-test-label">Test</b><span id="modal-test-text"></span></div>
+
+    <div class="actions">
+      <button type="button" class="btn" id="modal-test-btn">Test connection</button>
+      <button type="button" class="btn pri" id="modal-save-btn">Save</button>
+      <button type="button" class="btn" id="connect-modal-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// Values ride in data attributes, never in a handler body — an attribute value
+// is inert text, where an onclick string would be compiled as code.
+
+// ── note strip ───────────────────────────────────────────────────────────────
+function showNote(label, message, bad) {
+    var note = document.getElementById('action-note');
+    document.getElementById('action-note-label').textContent = label;
+    document.getElementById('action-note-text').textContent = message;
+    note.classList.toggle('warn', !!bad);
+    note.hidden = false;
+}
+
+// ── Tab switching (Connections / Add new) ────────────────────────────────────
+function switchDatabaseTab(tab) {
+    document.getElementById('panel-connections').hidden = tab !== 'connections';
+    document.getElementById('panel-add').hidden = tab !== 'add';
+    document.getElementById('tab-btn-connections').classList.toggle('pri', tab === 'connections');
+    document.getElementById('tab-btn-add').classList.toggle('pri', tab === 'add');
+    if (tab === 'add') {
+        const url = new URL(window.location);
+        url.searchParams.set('tab', 'add');
+        history.replaceState(null, '', url);
+    }
+}
+document.getElementById('tab-btn-connections').addEventListener('click', function() { switchDatabaseTab('connections'); });
+document.getElementById('tab-btn-add').addEventListener('click', function() { switchDatabaseTab('add'); });
+['btn-tab-add-top', 'btn-tab-add-empty'].forEach(function(id) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', function() { switchDatabaseTab('add'); });
+});
+switchDatabaseTab(new URLSearchParams(location.search).get('tab') === 'add' ? 'add' : 'connections');
+
+// ── Add new: engine search ───────────────────────────────────────────────────
+function filterDatabases() {
+    const input = document.getElementById('db-search');
+    const q = (input.value || '').trim().toLowerCase();
+    let visible = 0;
+    document.querySelectorAll('#db-grid .db-row').forEach(function(row) {
+        const match = (row.getAttribute('data-db-name') || '').includes(q);
+        row.hidden = !match;
+        if (match) visible++;
+    });
+    document.getElementById('db-search-clear').hidden = q.length === 0;
+    document.getElementById('db-no-results').hidden = visible !== 0;
+    if (visible === 0) document.getElementById('db-no-results-q').textContent = input.value;
+}
+document.getElementById('db-search').addEventListener('input', filterDatabases);
+document.getElementById('db-search-clear').addEventListener('click', function() {
+    const input = document.getElementById('db-search');
+    input.value = '';
+    filterDatabases();
+    input.focus();
+});
+
+// ── Connect dialog ───────────────────────────────────────────────────────────
+const connectModal = document.getElementById('connect-modal');
+
+function openConnectModal(dbType, dbName, defaultPort) {
+    document.getElementById('modal-db-type').value = dbType;
+    document.getElementById('modal-db-name').textContent = dbName + ' connection';
+    document.getElementById('modal-port').value = defaultPort;
+
+    const form = document.getElementById('connect-form');
+    form.querySelector('[name="connection_name"]').value = '';
+    form.querySelector('[name="host"]').value = 'localhost';
+    form.querySelector('[name="default_database"]').value = '';
+    form.querySelector('[name="username"]').value = '';
+    form.querySelector('[name="password"]').value = '';
+
+    const pw = document.getElementById('modal-password');
+    pw.type = 'password';
+    document.getElementById('modal-password-toggle').textContent = 'Show password';
+    document.getElementById('modal-test-result').hidden = true;
+    connectModal.showModal();
+}
+
+function closeConnectModal() { connectModal.close(); }
+
+document.querySelectorAll('.db-card').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+        const row = btn.closest('.db-row');
+        openConnectModal(row.dataset.dbKey, row.dataset.dbLabel, row.dataset.dbPort);
+    });
+});
+document.getElementById('connect-modal-close').addEventListener('click', closeConnectModal);
+document.getElementById('connect-modal-cancel').addEventListener('click', closeConnectModal);
+connectModal.addEventListener('click', function(e) { if (e.target === this) closeConnectModal(); });
+
+document.getElementById('modal-password-toggle').addEventListener('click', function() {
+    const input = document.getElementById('modal-password');
+    const on = input.type === 'password';
+    input.type = on ? 'text' : 'password';
+    this.textContent = on ? 'Hide password' : 'Show password';
+});
+
+document.getElementById('modal-test-btn').addEventListener('click', function() {
+    const form = document.getElementById('connect-form');
+    const result = document.getElementById('modal-test-result');
+    const label = document.getElementById('modal-test-label');
+    const text = document.getElementById('modal-test-text');
+    result.hidden = false;
+    result.classList.remove('warn');
+    label.textContent = 'Testing';
+    text.textContent = 'Opening a session…';
+    fetch('/connections/test-before-save', { method: 'POST', body: new FormData(form) })
+        .then(res => res.json())
+        .then(data => {
+            result.classList.toggle('warn', !data.success);
+            label.textContent = data.success ? 'Connected' : 'Test failed';
+            text.textContent = data.message;
+        })
+        .catch(error => {
+            result.classList.add('warn');
+            label.textContent = 'Test failed';
+            text.textContent = error.message;
+        });
+});
+
+document.getElementById('modal-save-btn').addEventListener('click', function() {
+    const form = document.getElementById('connect-form');
+    if (form.checkValidity()) { form.submit(); } else { form.reportValidity(); }
+});
+
+// ── Tables dialog ────────────────────────────────────────────────────────────
+const tablesModal = document.getElementById('tables-modal');
+
+function setModalError(el, message) {
+    el.textContent = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'note warn';
+    const b = document.createElement('b');
+    b.textContent = 'Could not read tables';
+    const p = document.createElement('span');
+    p.textContent = message;
+    wrap.appendChild(b);
+    wrap.appendChild(p);
+    el.appendChild(wrap);
+}
+
+function setModalMessage(el, label, message) {
+    el.textContent = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'note';
+    const b = document.createElement('b');
+    b.textContent = label;
+    const p = document.createElement('span');
+    p.textContent = message;
+    wrap.appendChild(b);
+    wrap.appendChild(p);
+    el.appendChild(wrap);
+}
+
+function viewTables(id) {
+    const content = document.getElementById('tables-content');
+    tablesModal.showModal();
+    setModalMessage(content, 'Reading', 'Listing schemas and tables…');
+    fetch(`/connections/${id}/tables`)
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) { displayTables(id, data); }
+            else { setModalError(content, data.message); }
+        })
+        .catch(error => { setModalError(content, 'Error loading tables: ' + error.message); });
+}
+
+function displayTables(connectionId, data) {
+    const content = document.getElementById('tables-content');
+    if (!data.tables || data.tables.length === 0) {
+        setModalMessage(content, 'Nothing to read', 'No tables found on this connection.');
+        return;
+    }
+    content.textContent = '';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hrow = document.createElement('tr');
+    ['Schema', 'Table', 'Rows', ''].forEach(function(label, i) {
+        const th = document.createElement('th');
+        th.textContent = label;
+        if (i >= 2) th.className = 'r';
+        hrow.appendChild(th);
+    });
+    thead.appendChild(hrow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    data.tables.forEach(function(t) {
+        const tr = document.createElement('tr');
+
+        const tdSchema = document.createElement('td');
+        const schemaSpan = document.createElement('span');
+        schemaSpan.className = 'num';
+        schemaSpan.textContent = t.schema;
+        tdSchema.appendChild(schemaSpan);
+        tr.appendChild(tdSchema);
+
+        const tdName = document.createElement('td');
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'path';
+        nameSpan.textContent = t.table_name;
+        tdName.appendChild(nameSpan);
+        if (t.object_type) {
+            const sub = document.createElement('span');
+            sub.className = 'sub';
+            sub.textContent = t.object_type;
+            tdName.appendChild(sub);
+        }
+        tr.appendChild(tdName);
+
+        const tdRows = document.createElement('td');
+        tdRows.className = 'r num';
+        tdRows.textContent = (t.row_count === null || t.row_count === undefined) ? '—' : t.row_count;
+        tr.appendChild(tdRows);
+
+        const tdAction = document.createElement('td');
+        tdAction.className = 'r';
+        const link = document.createElement('a');
+        link.className = 'btn';
+        link.style.textDecoration = 'none';
+        link.href = `/generator?connection_id=${connectionId}&schema=${encodeURIComponent(t.schema)}&table=${encodeURIComponent(t.table_name)}`;
+        link.textContent = 'Generate API';
+        tdAction.appendChild(link);
+        tr.appendChild(tdAction);
+
+        tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    content.appendChild(table);
+}
+
+document.getElementById('tables-modal-close').addEventListener('click', function() { tablesModal.close(); });
+tablesModal.addEventListener('click', function(e) { if (e.target === this) tablesModal.close(); });
+
+// ── Connection row actions ───────────────────────────────────────────────────
+function testConnection(id, button) {
+    button.disabled = true;
+    showNote('Testing', 'Opening a session…', false);
+    fetch(`/connections/${id}/test`, { method: 'POST' })
+        .then(res => res.json())
+        .then(data => {
+            button.disabled = false;
+            showNote(data.success ? 'Connected' : 'Test failed', data.message, !data.success);
+            setTimeout(() => location.reload(), 1500);
+        })
+        .catch(error => {
+            button.disabled = false;
+            showNote('Test failed', error.message, true);
+        });
+}
+
+function confirmDelete(id, name) {
+    if (confirm(`Are you sure you want to delete "${name}"? This cannot be undone.`)) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = `/connections/${id}/delete`;
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+
+document.querySelectorAll('.js-test-conn').forEach(function(btn) {
+    btn.addEventListener('click', function() { testConnection(btn.dataset.connId, btn); });
+});
+document.querySelectorAll('.js-view-tables').forEach(function(btn) {
+    btn.addEventListener('click', function() { viewTables(btn.dataset.connId); });
+});
+document.querySelectorAll('.js-delete-conn').forEach(function(btn) {
+    btn.addEventListener('click', function() { confirmDelete(btn.dataset.connId, btn.dataset.connName); });
+});
+</script>
+{% endblock %}
+
+{% block foot_right %}
+{{ connections | length }} connection{{ '' if connections | length == 1 else 's' }} — read-only
+{% endblock %}

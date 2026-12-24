@@ -1,0 +1,6 @@
+-- ============================================================
+-- Migration 005 — intentionally unused
+--
+-- This slot was reserved during development but never used.
+-- The sequence jumps from 004 to 006 deliberately.
+-- ============================================================

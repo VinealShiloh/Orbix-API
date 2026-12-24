@@ -1,0 +1,113 @@
+# =============================================================
+# OrbixAPI — Self-Hosted All-in-One Docker Image
+#
+# Bundles Postgres + supervisor + the FastAPI app in a single
+# container. Customers run ONE command and get a working install.
+#
+# Build:
+#   docker build -f Dockerfile.selfhost -t orbixapi/orbix:selfhost .
+#
+# Run (first time):
+#   docker run -d --name orbix \
+#     -p 8000:8000 \
+#     -v orbix-data:/var/lib/postgresql/data \
+#     -v orbix-secrets:/app/secrets \
+#     orbixapi/orbix:selfhost
+#
+# Run (with docker-compose, recommended):
+#   docker compose -f docker-compose.selfhost.yml up -d
+#
+# Persistence:
+#   The orbix-data volume holds Postgres data; orbix-secrets holds the
+#   keys that decrypt it. Lose either, lose the install — back up both.
+#
+# vs the hosted Dockerfile:
+#   - This image runs Postgres locally (the SaaS one talks to
+#     a managed Postgres).
+# =============================================================
+
+# Pinned to bookworm: the unpinned tag moved to trixie, which has no
+# postgresql-15. Moving to a newer Postgres needs a data migration for
+# existing volumes, so it must not happen by way of a base-image update.
+FROM python:3.13-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    PGDATA=/var/lib/postgresql/data \
+    PLATFORM_DB_HOST=127.0.0.1 \
+    PLATFORM_DB_PORT=5432 \
+    PLATFORM_DB_NAME=orbix \
+    PLATFORM_DB_USER=orbix \
+    REDIS_URL=redis://127.0.0.1:6379/0 \
+    DEMO_DB_HOST=127.0.0.1 \
+    DEMO_DB_PORT=5432 \
+    DEMO_DB_NAME=orbix_demo \
+    DEMO_DB_USER=orbix_demo_ro \
+    DEMO_DB_PASSWORD=orbix_demo_readonly
+
+WORKDIR /app
+
+# ── System packages ──────────────────────────────────────────────────
+# postgresql-15  ships in Debian bookworm (the pinned base).
+# redis-server   snapshot cache for scheduled queries (Team+ feature).
+#                Runs as an in-container ephemeral cache — no
+#                persistence, cleared on restart. Customer data lives
+#                in Postgres which IS persisted.
+# supervisor     manages postgres + redis + uvicorn as PID 1.
+# curl           used by the HEALTHCHECK probe.
+# openssl        generates the local Postgres password on first boot.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        postgresql-15 \
+        postgresql-client-15 \
+        redis-server \
+        supervisor \
+        curl \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Python deps (same layered approach as Dockerfile) ────────────────
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
+
+# ── Application code ─────────────────────────────────────────────────
+COPY app/ ./app/
+COPY schema.sql .
+COPY demo_db_seed.sql .
+COPY migrations/ ./migrations/
+COPY scripts/ ./scripts/
+
+# ── Self-hosted boot infrastructure ──────────────────────────────────
+COPY docker/selfhost/entrypoint.sh /usr/local/bin/orbix-entrypoint
+COPY docker/selfhost/supervisord.conf /etc/supervisor/supervisord.conf
+RUN chmod +x /usr/local/bin/orbix-entrypoint
+
+# ── Non-root app user (Postgres has its own `postgres` user from apt) ─
+# `secrets` is created here so the named volume mounted over it inherits
+# appuser ownership. Docker seeds an empty named volume from the image path,
+# ownership included; a directory that does not exist in the image is created
+# root-owned and the container cannot write it.
+RUN mkdir -p /app/logs /app/secrets /var/log/supervisor \
+    && adduser --disabled-password --gecos '' appuser \
+    && chown -R appuser:appuser /app
+
+# Postgres needs to own its data dir; created here so the volume mount
+# inherits the correct ownership when empty.
+RUN mkdir -p $PGDATA \
+    && chown -R postgres:postgres /var/lib/postgresql
+
+EXPOSE 8000
+
+# Declares the bundled-Postgres data dir as the canonical volume target.
+# Customer mounts a named volume or host path here.
+VOLUME ["/var/lib/postgresql/data"]
+
+# Longer start-period than the SaaS image — first boot has to initdb,
+# create the orbix db, run schema.sql, and start two processes.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
+    CMD curl -fsS http://localhost:8000/health || exit 1
+
+# entrypoint handles first-boot init then exec's supervisord. supervisord
+# becomes PID 1 and reaps zombies from postgres + uvicorn.
+ENTRYPOINT ["/usr/local/bin/orbix-entrypoint"]

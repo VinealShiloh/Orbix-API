@@ -1,0 +1,18 @@
+{% extends "_auth_base.html" %}
+{% block title %}Account already set up{% endblock %}
+{% block heading %}This Orbix already has its account{% endblock %}
+{% block sub %}<p>Orbix is a single-account, self-hosted application.</p>{% endblock %}
+
+{% block body %}
+<div class="note">
+  <b>One account per instance</b>
+  This edition runs one account, enforced by the database. If this is your
+  Orbix, sign in. If you have lost the password, use the recovery code shown
+  when the account was created, or run
+  <code>python -m app.reset_password</code> on the server.
+</div>
+
+<a href="/auth/login" class="btn pri">{{ i.icon('back', 15) }} Go to sign in</a>
+<div class="auth-rule">Lost the password?</div>
+<a href="/auth/forgot-password" class="btn">{{ i.icon('key', 15) }} Use a recovery code</a>
+{% endblock %}

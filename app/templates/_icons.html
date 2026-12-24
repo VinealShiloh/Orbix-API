@@ -1,0 +1,35 @@
+{# Inline SVG icons for the pre-login screens.
+
+   Drawn on the same 24-unit grid and 1.7 stroke as the rail in
+   _sidebar_manual.html, so an icon means the same thing and weighs the same
+   on both sides of the sign-in. These replace the Material Symbols font,
+   which was a second icon system and a Google CDN fetch on every page a
+   signed-out visitor sees. #}
+{% set paths = {
+  "user":      "M12 12a4 4 0 100-8 4 4 0 000 8zM5 20a7 7 0 0114 0",
+  "user-plus": "M10 12a4 4 0 100-8 4 4 0 000 8zM3 20a7 7 0 0111.5-5.4M17 15v6M14 18h6",
+  "lock":      "M6 10h12v10H6zM9 10V7a3 3 0 016 0v3M12 14v2",
+  "lock-open": "M6 10h12v10H6zM9 10V7a3 3 0 015.8-1M12 14v2",
+  "mail":      "M3 6h18v12H3zM3 7l9 6 9-6",
+  "mail-sent": "M3 6h18v12H3zM3 7l9 6 9-6M8 21l3-3 3 3",
+  "at":        "M12 8a4 4 0 100 8 4 4 0 000-8zM16 12v1.5a2.5 2.5 0 005 0V12a9 9 0 10-3.6 7.2",
+  "eye":       "M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6zM12 15a3 3 0 100-6 3 3 0 000 6z",
+  "eye-off":   "M4 4l16 16M9.9 5.2A9.6 9.6 0 0112 5c6.4 0 10 6 10 6a17 17 0 01-3.3 3.8M6.6 7.3A17 17 0 002 11s3.6 6 10 6a9.9 9.9 0 003.6-.7M10 10a3 3 0 004 4",
+  "login":     "M14 4h5v16h-5M11 16l4-4-4-4M15 12H3",
+  "back":      "M19 12H5M11 18l-6-6 6-6",
+  "check":     "M12 3a9 9 0 100 18 9 9 0 000-18zM8 12.3l2.6 2.6L16 9.5",
+  "alert":     "M12 3a9 9 0 100 18 9 9 0 000-18zM12 8v5M12 16v.01",
+  "shield":    "M12 3l7 3v5.5c0 4.2-2.9 7.6-7 8.5-4.1-.9-7-4.3-7-8.5V6l7-3zM9 12l2 2 4-4",
+  "key":       "M14 11a4 4 0 10-3.9-5L4 12v4h4v-2h2v-2h2l2-1z",
+  "pin":       "M9 7h6M9 12h6M9 17h3M6 3h12v18H6z",
+  "code":      "M9 8l-4 4 4 4M15 8l4 4-4 4",
+  "sun":       "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4m0-14.2l-1.4 1.4M6.3 17.7l-1.4 1.4",
+  "moon":      "M20 14.5A8.5 8.5 0 119.5 4a7 7 0 0010.5 10.5z",
+  "inbox":     "M3 13h5l1 3h6l1-3h5M3 13l2.5-7h13L21 13v6H3z",
+  "timer":     "M12 21a8 8 0 100-16 8 8 0 000 16zM12 9v4l2.5 2M9 2h6"
+} %}
+{% macro icon(name, px=18, cls="") -%}
+<svg class="ico {{ cls }}" viewBox="0 0 24 24" width="{{ px }}" height="{{ px }}"
+     fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+     stroke-linejoin="round" aria-hidden="true"><path d="{{ paths[name] }}"/></svg>
+{%- endmacro %}

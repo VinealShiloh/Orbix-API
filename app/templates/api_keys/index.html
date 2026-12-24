@@ -1,0 +1,247 @@
+{% extends "_base.html" %}
+{% set active_page = "keys" %}
+
+{% block title %}API keys{% endblock %}
+{% block subtitle %}
+<p>A key in the <code style="font-family:var(--mono);font-size:13px">X-API-Key</code>
+header is the only authentication Orbix has. A request either carries a live key or
+it is refused.</p>
+{% endblock %}
+
+{% block actions %}
+<div style="display:flex;gap:9px">
+  <button type="button" class="btn pri" id="new-key">New key</button>
+</div>
+{% endblock %}
+
+{% block body %}
+{% set active_keys = keys | selectattr('is_active') | list %}
+
+<dl class="figures">
+  <div>
+    <dt>Keys issued</dt>
+    <dd>{{ keys | length }}</dd>
+  </div>
+  <div>
+    <dt>Active</dt>
+    <dd>{{ active_keys | length }}</dd>
+  </div>
+  <div>
+    <dt>Revoked</dt>
+    <dd>{{ (keys | length) - (active_keys | length) }}</dd>
+  </div>
+  <div>
+    <dt>Requests signed</dt>
+    <dd>{{ "{:,}".format(keys | map(attribute='usage_count') | select | sum) }}</dd>
+  </div>
+</dl>
+
+    <div class="panel" id="new-key-panel" style="margin-top:26px;display:none">
+      <h2>New key</h2>
+      <div class="field">
+        <label for="keyName">Name
+          <span>A label for you. It is never sent with a request.</span>
+        </label>
+        <div>
+          <input id="keyName" type="text" placeholder="e.g. Production server">
+        </div>
+      </div>
+      <div class="field">
+        <label for="keyExpiry">Expiry
+          <span>Nothing expires unless you choose a term.</span>
+        </label>
+        <div>
+          <select id="keyExpiry">
+            <option value="">Never expires</option>
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+            <option value="365">1 year</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn pri" id="generateBtn">Generate</button>
+        <button type="button" class="btn" id="cancel-key">Cancel</button>
+        <span id="create-error" style="font-size:13px;color:var(--brick)"></span>
+      </div>
+    </div>
+
+    <div class="panel" id="raw-key-panel" style="display:none">
+      <h2>Key created</h2>
+      <div class="note warn">
+        <b>Shown once</b>
+        Copy it now. Only the prefix and a hash are stored, so this is the last time
+        the key can be displayed.
+      </div>
+      <div class="actions">
+        <input id="rawKeyDisplay" type="text" readonly
+               style="font-family:var(--mono);flex:1;max-width:460px">
+        <button type="button" class="btn" id="copyKeyBtn">Copy</button>
+        <button type="button" class="btn pri" id="doneKeyBtn">Done, I have saved it</button>
+      </div>
+    </div>
+
+    <div class="panel" id="keys-panel">
+      <div class="hd">
+        <h2>Keys</h2>
+        <span style="font-family:var(--sans);font-size:12px;color:var(--mute)">
+          {{ keys | length }} issued, {{ active_keys | length }} live</span>
+      </div>
+      {% if keys %}
+      <table>
+        <thead><tr>
+          <th>Prefix</th><th>Name</th><th>Last used</th>
+          <th class="r">Requests</th><th>Expires</th><th>Created</th>
+          <th>State</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for key in keys %}
+          <tr>
+            <td><span class="path">{{ key.key_prefix }}…</span></td>
+            <td>{{ key.name or 'Unnamed Key' }}</td>
+            <td class="num">{{ key.last_used_at.strftime('%Y-%m-%d %H:%M') if key.last_used_at else 'Never' }}</td>
+            <td class="r num">{{ "{:,}".format(key.usage_count or 0) }}</td>
+            <td class="num">{{ key.expires_at.strftime('%Y-%m-%d') if key.expires_at else 'Never' }}</td>
+            <td class="num">{{ key.created_at.strftime('%Y-%m-%d') if key.created_at else '—' }}</td>
+            <td>
+              {% if key.is_active %}
+              <span class="state ok">Active</span>
+              {% else %}
+              <span class="state off">Revoked{% if key.revoked_at %} {{ key.revoked_at.strftime('%Y-%m-%d') }}{% endif %}</span>
+              {% endif %}
+            </td>
+            <td class="r">
+              {% if key.is_active %}
+              <button type="button" class="btn danger js-revoke-key"
+                      data-key-id="{{ key.id }}" data-key-prefix="{{ key.key_prefix }}">Revoke</button>
+              {% else %}
+              <button type="button" class="btn" disabled>Revoke</button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">
+        <h3>No keys yet</h3>
+        <p>Issue a key to authenticate requests against your declared endpoints.</p>
+        <button type="button" class="btn pri" id="new-key-empty">Generate your first key</button>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="panel" id="revoke-panel" style="display:none">
+      <h2>Revoke key</h2>
+      <div class="note warn">
+        <b>No grace period, no undo</b>
+        Revoking <code id="revokeKeyPrefix"></code> takes effect at once. The next
+        request signed with it is refused, and anything still using it stops working.
+      </div>
+      <form id="revokeForm" method="POST">
+        <div class="actions">
+          <button type="submit" class="btn danger">Revoke key</button>
+          <button type="button" class="btn" id="cancel-revoke">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>Using a key</h2>
+<pre>$ curl -H "X-API-Key: orbix_your_key_here" \
+    "{{ request.url.scheme }}://{{ request.url.netloc }}/api/your-table?limit=100"
+200 OK   application/json
+
+$ curl -X POST -H "X-API-Key: orbix_your_key_here" \
+    "{{ request.url.scheme }}://{{ request.url.netloc }}/api/your-table"
+405 Method Not Allowed   Allow: GET</pre>
+    </div>
+{% endblock %}
+
+{% block head_extra %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var createPanel = document.getElementById('new-key-panel');
+    var rawPanel    = document.getElementById('raw-key-panel');
+    var revokePanel = document.getElementById('revoke-panel');
+    var createError = document.getElementById('create-error');
+
+    function openCreate() {
+        document.getElementById('keyName').value = '';
+        document.getElementById('keyExpiry').value = '';
+        createError.textContent = '';
+        createPanel.style.display = '';
+        document.getElementById('keyName').focus();
+    }
+    function closeCreate() { createPanel.style.display = 'none'; }
+
+    document.getElementById('new-key').addEventListener('click', openCreate);
+    var emptyBtn = document.getElementById('new-key-empty');
+    if (emptyBtn) emptyBtn.addEventListener('click', openCreate);
+    document.getElementById('cancel-key').addEventListener('click', closeCreate);
+
+    document.getElementById('generateBtn').addEventListener('click', function() {
+        var name = document.getElementById('keyName').value.trim() || 'Unnamed Key';
+        var expiry = document.getElementById('keyExpiry').value || null;
+        var btn = this;
+        btn.textContent = 'Generating…';
+        btn.disabled = true;
+        createError.textContent = '';
+
+        fetch('/api-keys/create', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({name: name, expires_days: expiry})
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            btn.textContent = 'Generate';
+            btn.disabled = false;
+            if (data.success) {
+                closeCreate();
+                // The raw key exists only in this response. Shown once, then gone.
+                document.getElementById('rawKeyDisplay').value = data.raw_key;
+                rawPanel.style.display = '';
+                document.getElementById('rawKeyDisplay').focus();
+            } else {
+                createError.textContent = data.error || 'Failed to generate key';
+            }
+        })
+        .catch(function() {
+            btn.textContent = 'Generate';
+            btn.disabled = false;
+            createError.textContent = 'Failed to generate key';
+        });
+    });
+
+    document.getElementById('copyKeyBtn').addEventListener('click', function() {
+        var btn = this;
+        navigator.clipboard.writeText(document.getElementById('rawKeyDisplay').value)
+            .then(function() {
+                btn.textContent = 'Copied';
+                setTimeout(function() { btn.textContent = 'Copy'; }, 2000);
+            });
+    });
+
+    document.getElementById('doneKeyBtn').addEventListener('click', function() {
+        rawPanel.style.display = 'none';
+        window.location.reload();
+    });
+
+    // Values ride in data attributes, never in a handler body — an attribute value
+    // is inert text, where an onclick string would be compiled as code.
+    document.querySelectorAll('.js-revoke-key').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            document.getElementById('revokeKeyPrefix').textContent = btn.dataset.keyPrefix + '…';
+            document.getElementById('revokeForm').action = '/api-keys/' + btn.dataset.keyId + '/revoke';
+            revokePanel.style.display = '';
+            revokePanel.scrollIntoView({block: 'nearest'});
+        });
+    });
+
+    document.getElementById('cancel-revoke').addEventListener('click', function() {
+        revokePanel.style.display = 'none';
+    });
+});
+</script>
+{% endblock %}

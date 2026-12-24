@@ -1,0 +1,116 @@
+{% extends "_base.html" %}
+{% set active_page = "settings" %}
+
+{% block title %}Settings{% endblock %}
+
+{% block subtitle %}
+<p>Your account on this Orbix instance.</p>
+{% endblock %}
+
+{% block body %}
+{% if success %}
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Done</b>{{ success }}
+</div>
+{% endif %}
+{% if error %}
+<div class="note warn" style="border-bottom:1px solid var(--rule)">
+  <b>Something failed</b>{{ error }}
+</div>
+{% endif %}
+
+<div class="panel" style="margin-top:26px">
+  <h2>Account</h2>
+  <div class="field">
+    <label>Username</label>
+    <div>
+      <span class="num" style="font-size:13.5px">{{ account.username if account else user.username }}</span>
+      <div class="hint">Set at registration and not editable here.</div>
+    </div>
+  </div>
+  <div class="field">
+    <label>Email</label>
+    <div>
+      <span class="num" style="font-size:13.5px">{{ account.email if account else user.email }}</span>
+      <div class="hint">Used to sign in and to reset your password.</div>
+    </div>
+  </div>
+  {% if account and account.created_at %}
+  <div class="field">
+    <label>Member since</label>
+    <div><span class="num" style="font-size:13.5px">{{ account.created_at.strftime('%Y-%m-%d') }}</span></div>
+  </div>
+  {% endif %}
+  {% if account and account.last_login %}
+  <div class="field">
+    <label>Last sign-in</label>
+    <div><span class="num" style="font-size:13.5px">{{ account.last_login.strftime('%Y-%m-%d %H:%M UTC') }}</span></div>
+  </div>
+  {% endif %}
+</div>
+
+<form method="POST" action="/settings/password">
+  <div class="panel">
+    <h2>Change password</h2>
+    <div class="field">
+      <label for="current_password">Current password</label>
+      <div><input type="password" id="current_password" name="current_password" required autocomplete="current-password"></div>
+    </div>
+    <div class="field">
+      <label for="new_password">New password</label>
+      <div>
+        <input type="password" id="new_password" name="new_password" required autocomplete="new-password">
+        <div class="hint">At least 8 characters, with a mix of letters and numbers.</div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="confirm_password">Confirm new password</label>
+      <div><input type="password" id="confirm_password" name="confirm_password" required autocomplete="new-password"></div>
+    </div>
+    <p class="caption" style="margin-bottom:4px">
+      Submitting this signs out every browser on this account, this one included.
+      API keys are not affected.
+    </p>
+    <div class="actions">
+      <button type="submit" class="btn pri">Update password and sign out</button>
+    </div>
+  </div>
+</form>
+
+<div class="panel">
+  <h2>Danger zone</h2>
+  <p style="margin-top:13px">
+    Deleting your account deactivates it, ends every browser session and revokes
+    all API keys immediately — anything calling Orbix stops being authorised on its
+    next request. Your own database is untouched: Orbix has never been able to write
+    to it. This cannot be undone from the app.
+  </p>
+  <div class="actions">
+    <button type="button" class="btn danger" id="delete-open">Delete my account</button>
+  </div>
+
+  <div id="delete-confirm" hidden>
+    <form method="POST" action="/settings/delete">
+      <div class="field">
+        <label for="delete_password">Password <b>required</b>
+          <span>Enter your password to confirm.</span></label>
+        <div><input type="password" id="delete_password" name="password" required autocomplete="current-password"></div>
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn danger">Delete forever</button>
+        <button type="button" class="btn" id="delete-cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.getElementById('delete-open').addEventListener('click', function () {
+    document.getElementById('delete-confirm').hidden = false;
+    document.getElementById('delete_password').focus();
+});
+document.getElementById('delete-cancel').addEventListener('click', function () {
+    document.getElementById('delete-confirm').hidden = true;
+});
+</script>
+{% endblock %}

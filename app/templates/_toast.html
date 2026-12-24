@@ -1,0 +1,82 @@
+{# Toast notification. Include once per page before </body>.
+   Call showToast(message, type) from JS — type: 'success' | 'error' | 'info'
+#}
+<style>
+@keyframes orbix-toast-in {
+    from { opacity: 0; transform: translateY(12px) scale(0.95); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes orbix-toast-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to   { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+</style>
+<div id="toast" class="fixed bottom-8 right-8 z-[200] hidden max-w-sm w-full pointer-events-none">
+    <div id="toast-inner" class="flex items-center gap-3 px-5 py-4 rounded-xl border shadow-2xl text-sm font-medium">
+        <span id="toast-icon" class="material-symbols-outlined text-lg flex-shrink-0"></span>
+        <span id="toast-msg" class="flex-1"></span>
+        <button id="toast-close" class="pointer-events-auto text-current opacity-50 hover:opacity-100 transition-opacity ml-1">
+            <span class="material-symbols-outlined text-base">close</span>
+        </button>
+    </div>
+</div>
+<script>
+// Safe result banner helper — avoids innerHTML injection of server strings
+function setResultBanner(el, type, message) {
+    var colors = {
+        success: { bg: 'flex items-center gap-2 text-emerald-400 font-medium', icon: 'check_circle' },
+        error:   { bg: 'flex items-center gap-2 text-red-400 font-medium',     icon: 'error' },
+        loading: { bg: 'flex items-center gap-2 text-blue-400',                icon: 'refresh' },
+    };
+    var cfg = colors[type] || colors.error;
+    var span = document.createElement('span');
+    span.className = cfg.bg;
+    var ico = document.createElement('span');
+    ico.className = 'material-symbols-outlined text-base' + (type === 'loading' ? ' animate-spin' : '');
+    ico.textContent = cfg.icon;
+    var txt = document.createElement('span');
+    txt.textContent = message;
+    span.appendChild(ico);
+    span.appendChild(txt);
+    el.innerHTML = '';
+    el.appendChild(span);
+}
+
+function showToast(message, type) {
+    type = type || 'info';
+    var toast = document.getElementById('toast');
+    var inner = document.getElementById('toast-inner');
+    var icon  = document.getElementById('toast-icon');
+    var msg   = document.getElementById('toast-msg');
+
+    msg.textContent = message;
+
+    if (type === 'success') {
+        inner.className = 'flex items-center gap-3 px-5 py-4 rounded-xl border shadow-2xl text-sm font-medium bg-emerald-500/10 border-emerald-500/25 text-emerald-400';
+        icon.className  = 'material-symbols-outlined text-lg flex-shrink-0';
+        icon.textContent = 'check_circle';
+    } else if (type === 'error') {
+        inner.className = 'flex items-center gap-3 px-5 py-4 rounded-xl border shadow-2xl text-sm font-medium bg-red-500/10 border-red-500/25 text-red-400';
+        icon.className  = 'material-symbols-outlined text-lg flex-shrink-0';
+        icon.textContent = 'error';
+    } else {
+        inner.className = 'flex items-center gap-3 px-5 py-4 rounded-xl border shadow-2xl text-sm font-medium bg-primary/10 border-primary/25 text-blue-300';
+        icon.className  = 'material-symbols-outlined text-lg flex-shrink-0';
+        icon.textContent = 'info';
+    }
+
+    toast.classList.remove('hidden');
+    toast.style.animation = 'orbix-toast-in 0.18s ease-out forwards';
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(function() {
+        toast.style.animation = 'orbix-toast-out 0.15s ease-in forwards';
+        setTimeout(function() { toast.classList.add('hidden'); toast.style.animation = ''; }, 150);
+    }, 4000);
+}
+
+document.getElementById('toast-close').addEventListener('click', function() {
+    var toast = document.getElementById('toast');
+    toast.style.animation = 'orbix-toast-out 0.15s ease-in forwards';
+    setTimeout(function() { toast.classList.add('hidden'); toast.style.animation = ''; }, 150);
+});
+</script>

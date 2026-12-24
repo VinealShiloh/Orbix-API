@@ -1,0 +1,602 @@
+/* Self-hosted. Orbix runs in one container that may have no egress at all;
+   a webfont fetched from a CDN is a dependency the deploy cannot promise. */
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("/static/fonts/source-serif-4-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:100 700;font-display:swap;src:url("/static/fonts/ibm-plex-sans-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url("/static/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:700;font-display:swap;src:url("/static/fonts/ibm-plex-mono-700-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("/static/fonts/source-serif-4-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:100 700;font-display:swap;src:url("/static/fonts/ibm-plex-sans-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+/* Orbix — the Console world.
+   Dark instrument panel: near-black ground, raised surfaces, colour used to
+   separate kinds of number rather than to decorate. Blue is the primary
+   action. Red is reserved: warnings, destructive actions, and the read-only
+   guarantee. Amber means "refused, and that is correct". Green means healthy.
+
+   Chrome and running text are IBM Plex Sans; every path, figure and
+   measurement is IBM Plex Mono. Both are self-hosted above — the container
+   fetches no font. Source Serif is still vendored but no longer referenced;
+   the previous world used it for running text.
+
+   Class vocabulary is unchanged from the previous world, so the eight screen
+   templates did not have to move. */
+
+:root{
+  --paper:#080B11; --paper-2:#0D1117; --paper-3:#141C27; --white:#111823;
+  --ink:#FFFFFF; --ink-2:#C8D3E0; --mute:#93A1B5;
+  --rule:#1E2A3A; --rule-2:#2C3C50;
+  --primary:#256AF4; --accent:#7C3AED;
+  --brick:#F0787A; --brick-tint:rgba(240,120,122,.12);
+  --amber:#FBBF24; --amber-tint:rgba(251,191,36,.12);
+  --slate:#72AEFF; --moss:#34D399;
+  --raised:rgba(255,255,255,.035);
+  --shadow:0 4px 18px rgba(0,0,0,.4);
+  --radius:14px;
+  --serif:"IBM Plex Sans",-apple-system,"Segoe UI",sans-serif;
+  --sans:"IBM Plex Sans",-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --rail:232px;
+}
+
+/* Light. Same token names, same meanings -- only the values move, so every
+   rule above and below is written once.
+
+   The convention matches the older chrome that Docs, APIs and the auth pages
+   still use: <html class="dark"> is dark, removing the class is light, and the
+   choice is stored under localStorage["orbix-theme"]. Sharing the key means a
+   toggle on Docs carries to the Dashboard and back.
+
+   These are not the dark values lightened. Blue, green, amber and red each had
+   to be darkened well past their dark-mode values to hold contrast on white --
+   #34D399 green on paper is almost invisible. */
+html:not(.dark){
+  --paper:#F6F8FB; --paper-2:#FFFFFF; --paper-3:#EDF1F6; --white:#FFFFFF;
+  --ink:#0F172A; --ink-2:#334155; --mute:#56657A;
+  --rule:#E3E8EF; --rule-2:#CBD5E1;
+  --primary:#1D5BD6; --accent:#6D28D9;
+  --brick:#B42318; --brick-tint:rgba(180,35,24,.08);
+  --amber:#B45309; --amber-tint:rgba(180,83,9,.10);
+  --slate:#1D4ED8; --moss:#047857;
+  --raised:rgba(15,23,42,.030);
+  --shadow:0 4px 16px rgba(15,23,42,.09);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{-webkit-font-smoothing:antialiased}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:14px;line-height:1.55;display:flex;min-height:100vh}
+
+/* ── browser surfaces: these ship with the design, not with the browser ── */
+::selection{background:rgba(37,106,244,.32);color:var(--ink)}
+html:not(.dark) ::selection{background:rgba(37,106,244,.18)}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:var(--paper)}
+::-webkit-scrollbar-thumb{background:var(--rule-2);border:3px solid var(--paper);border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:var(--mute)}
+*{scrollbar-color:var(--rule-2) var(--paper);scrollbar-width:thin}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:3px}
+a{color:var(--slate);text-underline-offset:3px;text-decoration-thickness:1px}
+input,textarea{caret-color:var(--primary)}
+/* Checkbox and radio ticks are browser chrome too. */
+input[type=checkbox],input[type=radio],progress{accent-color:var(--primary)}
+
+/* Hover lifts and fades are decoration; someone who has asked the OS to stop
+   motion has asked for this too. Colour changes stay: they carry state. */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;transition-duration:.01ms !important;
+    scroll-behavior:auto !important}
+  .engine:hover{transform:none}
+}
+
+/* ── navigation rail ─────────────────────────────── */
+.rail{width:var(--rail);flex:0 0 var(--rail);background:var(--paper-2);
+  border-right:1px solid var(--rule);display:flex;flex-direction:column;
+  position:sticky;top:0;height:100vh}
+.rail:before{content:"";position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(to right,transparent,rgba(37,106,244,.45),transparent)}
+.brand{padding:20px 20px 18px;border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;gap:11px}
+.brand .mark{width:38px;height:38px;flex:none;border-radius:11px;
+  background:linear-gradient(135deg,var(--primary),var(--accent));
+  display:grid;place-items:center;box-shadow:0 0 12px rgba(37,106,244,.3)}
+.brand .name{min-width:0}
+.brand .name b{font-size:18px;font-weight:700;letter-spacing:-.02em;display:block;line-height:1.2}
+.brand .name span{display:block;font-size:11px;font-weight:600;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin-top:2px;
+  white-space:nowrap}
+.rail nav{padding:14px 12px;flex:1;overflow-y:auto}
+.sec{font-size:11px;font-weight:700;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mute);padding:0 10px 7px}
+.sec+.sec,nav a+.sec{padding-top:16px}
+.rail nav a{display:flex;align-items:center;gap:11px;font-size:12.5px;font-weight:600;
+  letter-spacing:.02em;color:var(--mute);text-decoration:none;padding:8px 10px;
+  border:1px solid transparent;border-radius:10px}
+.rail nav a svg{width:17px;height:17px;flex:none;opacity:.85}
+.rail nav a:hover{background:var(--raised);color:var(--ink)}
+.rail nav a[aria-current]{color:var(--ink);background:rgba(37,106,244,.14);
+  border-color:rgba(37,106,244,.3)}
+.rail nav a[aria-current] svg{opacity:1;color:var(--slate)}
+.chip{border-top:1px solid var(--rule);padding:14px 18px;
+  display:flex;align-items:center;gap:10px}
+.chip i{width:32px;height:32px;flex:none;border-radius:9px;
+  background:linear-gradient(135deg,var(--primary),var(--accent));
+  color:#fff;display:grid;place-items:center;font-style:normal;
+  font-size:12px;font-weight:700}
+.chip>div{flex:1;min-width:0}
+.chip b{font-size:13px;font-weight:700;display:block;line-height:1.3}
+.theme-btn,.chip-btn{flex:none;width:30px;height:30px;border-radius:9px;
+  border:1px solid var(--rule);background:transparent;color:var(--mute);cursor:pointer;
+  display:grid;place-items:center;text-decoration:none}
+.theme-btn:hover,.chip-btn:hover{background:var(--raised);color:var(--ink);
+  border-color:var(--rule-2)}
+/* Signing out is destructive enough to warn on hover, not in rest. */
+.chip-btn.out:hover{color:var(--brick);border-color:rgba(240,120,122,.5);
+  background:var(--brick-tint)}
+.theme-btn svg,.chip-btn svg{width:15px;height:15px}
+/* One button, two glyphs: show the state you would move to. */
+.theme-btn .to-light{display:none}
+.dark .theme-btn .to-light{display:block}
+.dark .theme-btn .to-dark{display:none}
+.chip em{font-style:normal;font-size:11px;font-weight:600;color:var(--mute);
+  letter-spacing:.11em;text-transform:uppercase}
+
+/* ── page frame ──────────────────────────────────── */
+main{flex:1;min-width:0;padding:0 28px 48px}
+.page-head{position:sticky;top:0;z-index:5;background:var(--paper-2);
+  margin:0 -28px 24px;padding:16px 28px;border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+h1{font-size:23px;font-weight:700;letter-spacing:-.022em;line-height:1.15}
+.page-head p{font-size:13px;color:var(--mute);margin-top:3px;max-width:76ch}
+h2{font-size:11px;font-weight:700;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mute)}
+h3{font-size:16.5px;font-weight:700;letter-spacing:-.01em}
+
+.toolbar{display:flex;align-items:center;gap:12px;padding:12px 16px;
+  background:var(--paper-2);border:1px solid var(--rule);border-radius:var(--radius);
+  font-size:12.5px;flex-wrap:wrap;margin-bottom:18px}
+.toolbar label{color:var(--mute);font-size:11px;font-weight:700;
+  letter-spacing:.11em;text-transform:uppercase}
+.toolbar .sp{flex:1}
+
+/* ── controls ────────────────────────────────────── */
+select,input,textarea{font-family:var(--sans);font-size:13px;color:var(--ink);
+  background:var(--white);border:1px solid var(--rule-2);padding:9px 12px;border-radius:9px}
+input::placeholder{color:#64748B}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);outline:0;
+  box-shadow:0 0 0 3px rgba(37,106,244,.16)}
+/* Chrome paints autofilled fields its own colour; hold the surface. */
+input:-webkit-autofill,input:-webkit-autofill:focus{-webkit-text-fill-color:var(--ink);
+  -webkit-box-shadow:0 0 0 1000px var(--white) inset;caret-color:var(--ink)}
+.btn{font-family:var(--sans);font-size:11px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.1em;color:var(--mute);background:transparent;
+  border:1px solid var(--rule-2);padding:9px 15px;border-radius:11px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:7px;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--raised);color:var(--ink);border-color:var(--mute)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff;
+  box-shadow:0 0 10px rgba(37,106,244,.25)}
+.btn.pri:hover{background:#1C5AD8;border-color:#1C5AD8;color:#fff;
+  box-shadow:0 0 22px rgba(37,106,244,.4)}
+.btn.danger{color:var(--brick);border-color:rgba(240,120,122,.35)}
+.btn.danger:hover{background:var(--brick-tint);color:var(--brick);border-color:var(--brick)}
+.btn:disabled{color:var(--mute);background:transparent;border-color:var(--rule);
+  opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn.small{font-size:11px;padding:5px 10px;border-radius:8px}
+
+/* ── the figures band: each number is its own instrument ── */
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+  gap:16px;margin-bottom:26px}
+.figures div{background:var(--paper-2);border:1px solid var(--rule);
+  border-radius:var(--radius);padding:17px 18px;transition:border-color .18s,box-shadow .18s}
+.figures div:hover{border-color:rgba(37,106,244,.4);box-shadow:var(--shadow)}
+.figures dt{font-size:11px;font-weight:700;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--mute)}
+.figures dd{font-family:var(--mono);font-size:27px;font-weight:600;letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;margin-top:9px;line-height:1}
+.figures dd u{text-decoration:none;font-size:12px;color:var(--mute);margin-left:4px}
+/* .warn is a genuine problem -- a degraded connection, an error rate over
+   threshold -- and stays red. A refused write is not a problem, so it gets a
+   colour of its own: amber says "turned away, and that is correct". */
+.figures .warn dd{color:var(--brick)}
+.figures .warn:hover{border-color:rgba(240,120,122,.45)}
+.figures .refused dd{color:var(--amber)}
+.figures .refused:hover{border-color:rgba(251,191,36,.45)}
+
+/* ── the ledger table ────────────────────────────── */
+table{width:100%;border-collapse:collapse}
+thead th{text-align:left;font-size:11px;font-weight:700;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--mute);
+  padding:10px 14px;border-bottom:1px solid var(--rule);white-space:nowrap;
+  background:var(--raised)}
+thead th:first-child{padding-left:18px;border-top-left-radius:10px}
+thead th:last-child{padding-right:18px;border-top-right-radius:10px}
+thead th.r,td.r{text-align:right}
+thead th[aria-sort]{color:var(--ink)}
+thead th[aria-sort]:after{content:" ↑";color:var(--slate)}
+tbody td{padding:13px 14px;border-bottom:1px solid var(--rule);vertical-align:middle}
+tbody td:first-child{padding-left:18px}
+tbody td:last-child{padding-right:18px}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--raised)}
+tbody tr.flag{background:var(--brick-tint)}
+tbody tr.flag td{border-top:1px solid rgba(240,120,122,.35);
+  border-bottom:1px solid rgba(240,120,122,.35)}
+tbody tr.flag:hover{background:rgba(240,120,122,.16)}
+.num{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+.path{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--ink-2)}
+/* A detail line under a name: host, database, user. Each value is one token
+   a reader may need to copy, so a break goes between the separators, never
+   inside a hostname or a username. */
+.sub{display:block;font-size:11.5px;color:var(--mute);margin-top:4px;
+  overflow-wrap:normal;word-break:normal}
+.sub .num{white-space:nowrap}
+.verb{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.08em;
+  color:var(--slate);background:rgba(37,106,244,.14);
+  border:1px solid rgba(37,106,244,.28);padding:2px 6px;border-radius:5px;
+  vertical-align:1px;margin-right:7px}
+/* The read-only guarantee. Red, and never used for anything else. */
+.ro{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--brick);
+  border:1px solid rgba(240,120,122,.4);background:var(--brick-tint);
+  padding:3px 8px;border-radius:999px;letter-spacing:.04em;white-space:nowrap}
+
+/* A label column in a two-column detail table: the key is secondary, the
+   value is the content. Used by the declaration summary. */
+td.k{color:var(--mute);width:150px;font-size:12.5px}
+
+/* The APIs screen's one code block, while its body is still Tailwind. Same
+   surface as pre everywhere else, so it themes with the page instead of
+   staying a near-black box on the light ground. */
+.orbix-pre{font-family:var(--mono);font-size:12px;line-height:1.7;
+  background:var(--paper);border:1px solid var(--rule);border-radius:11px;
+  color:var(--ink-2)}
+.orbix-pre .text-slate-500{color:var(--mute)}
+
+/* Show/hide utility. The APIs screen toggles this from script in 64 places;
+   it is defined here so that behaviour does not depend on Tailwind. */
+.hidden{display:none !important}
+
+/* ── prose: the documentation surface ────────────────── */
+/* Read mode, not Operate. One column at a comfortable measure, panels as
+   chapters. The measure is set here rather than on <p> so that tables and
+   code blocks sit on the same left edge as the text above them -- a shorter
+   <p> inside a wider panel is what makes a docs page look misaligned. */
+/* A reading column, not the full Operate width. At the page's full 1150px a
+   paragraph set to its proper measure sits beside 500px of nothing, which is
+   what made this page look unaligned. 820px puts the text measure and the
+   longest unwrapped code line within sight of each other. */
+.prose{max-width:820px}
+.prose .panel{padding:16px 0 4px}
+.prose .panel>h2{padding:0 20px 14px}
+.prose .panel>p,.prose .panel>ol,.prose .panel>pre,
+.prose .panel>h3,.prose .panel>table{margin-left:20px;margin-right:20px}
+.prose .panel>table{width:calc(100% - 40px);border-top:1px solid var(--rule)}
+.prose p{font-size:13.5px;line-height:1.72;color:var(--ink-2);max-width:72ch;margin:0 0 14px}
+.prose p.aside{font-size:12.5px;color:var(--mute);margin-top:-2px}
+.prose h3{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink);margin:22px 0 9px}
+.prose h3:first-of-type{margin-top:6px}
+.prose pre{margin:0 0 14px}
+.prose ol.steps{margin:0 0 14px;padding-left:19px;font-size:13.5px;line-height:1.9;
+  color:var(--ink-2);max-width:72ch}
+.prose ol.steps::marker{color:var(--mute)}
+.prose a{color:var(--slate);text-decoration:none;border-bottom:1px solid rgba(114,174,255,.35)}
+.prose a:hover{border-bottom-color:var(--slate)}
+html:not(.dark) .prose a{border-bottom-color:rgba(29,78,216,.3)}
+.prose table{margin-bottom:16px}
+.prose td,.prose th{vertical-align:middle}
+.prose .code-col{width:72px}
+.prose .sub-inline{font-size:11px;color:var(--mute);margin-left:5px}
+
+/* Inline code. Tinted from the link blue so it reads as a reference, not as
+   an alert -- and never gray, which is what secondary text already is. */
+.prose code{font-family:var(--mono);font-size:12px;color:var(--slate);
+  background:rgba(37,106,244,.11);border:1px solid rgba(37,106,244,.2);
+  border-radius:5px;padding:1.5px 5px;white-space:nowrap}
+.prose code.plain{background:none;border:none;padding:0;color:var(--ink-2)}
+/* A comment in a code block. The old page set these to a gray that failed
+   contrast on the light ground; this one is tinted from the surface. */
+.prose pre .c{color:var(--mute)}
+
+/* The first column identifies the row -- name, then host, database and user.
+   Those values are mono and do not compress, so the column gets enough width
+   to keep the detail line whole; below that the panel scrolls instead. */
+tbody td:first-child{min-width:390px}
+
+/* ── the engine catalogue ────────────────────────────── */
+.engines{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));
+  gap:14px;padding:4px 18px 18px}
+.engine{background:var(--paper);border:1px solid var(--rule);border-radius:12px;
+  padding:15px 16px 13px;display:flex;flex-direction:column;gap:9px;
+  transition:border-color .16s,box-shadow .16s,transform .16s}
+.engine:hover{border-color:rgba(37,106,244,.45);box-shadow:var(--shadow);transform:translateY(-1px)}
+.engine[hidden]{display:none}
+.engine-top{display:flex;align-items:center;gap:10px}
+.engine-mark{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;
+  background:rgba(37,106,244,.14);color:var(--slate);
+  font-size:13px;font-weight:700;letter-spacing:-.01em}
+.engine-name{font-size:14.5px;font-weight:700;letter-spacing:-.01em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine-tag{font-size:12px;color:var(--mute);line-height:1.5;flex:1;margin:0}
+.engine-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding-top:11px;border-top:1px solid var(--rule)}
+.engine-port{font-family:var(--mono);font-size:11.5px;color:var(--mute);
+  font-variant-numeric:tabular-nums}
+
+/* ── state ───────────────────────────────────────── */
+.state{font-size:11px;font-weight:700;letter-spacing:.09em;
+  text-transform:uppercase;white-space:nowrap;padding:4px 9px;border-radius:999px;
+  display:inline-block}
+.state.ok{color:var(--moss);background:rgba(52,211,153,.12)}
+.state.off{color:var(--mute);background:var(--raised)}
+.state.bad{color:var(--brick);background:var(--brick-tint)}
+.state.warn{color:var(--amber);background:var(--amber-tint)}
+.state.refused{color:var(--amber);background:var(--amber-tint)}
+
+/* ── panels and the marginalia column ────────────── */
+.panel{margin-top:22px;background:var(--paper-2);border:1px solid var(--rule);
+  border-radius:var(--radius);padding:16px 0 0;overflow-x:auto}
+.panel>h2,.panel>.hd{padding:0 18px 12px;margin-bottom:0}
+.panel>table{border-top:1px solid var(--rule)}
+.panel>p,.panel>.empty,.panel>.field,.panel>.actions,.panel>pre,.panel>form{margin-left:18px;margin-right:18px}
+/* Prose inside a panel reads as prose, and lines up with the heading above
+   it. Set here rather than inline on each page: an inline `margin:` shorthand
+   silently zeroes the inset above, which is exactly how Settings drifted. */
+.panel>p{font-size:13.5px;line-height:1.65;color:var(--ink-2);max-width:68ch}
+.panel>p.caption{font-size:12px;color:var(--mute)}
+.panel:last-child{margin-bottom:0}
+.hd{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+/* A caption is prose, not a label: it stays at a readable size. */
+.caption{font-size:12px;color:var(--mute);font-weight:400;text-transform:none;letter-spacing:0}
+/* Flash messages and consequence warnings. The marginalia column these were
+   shared with is gone (owner's call, 2026-12-14); what is left is the app
+   reporting what just happened, or what an irreversible button is about to
+   do. Neither is explanatory prose. */
+/* The state is carried by a full tinted border, not by a coloured bar down
+   one edge. The bar is decoration standing in for a border; a message that
+   needs a colour should take it everywhere, so it reads at a glance and at
+   any width. */
+.note{padding:13px 15px;margin-bottom:12px;border:1px solid rgba(37,106,244,.35);
+  border-radius:11px;background:rgba(37,106,244,.06);
+  font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.note b{display:block;font-size:11px;font-weight:700;
+  letter-spacing:.11em;text-transform:uppercase;color:var(--slate);margin-bottom:5px}
+.note.warn{border-color:rgba(240,120,122,.4);background:var(--brick-tint)}
+.note.warn b{color:var(--brick)}
+.note code{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+.note i{color:var(--mute)}
+pre{font-family:var(--mono);font-size:12px;line-height:1.7;background:var(--paper);
+  border:1px solid var(--rule);border-radius:11px;padding:13px 15px;
+  overflow-x:auto;color:var(--ink-2)}
+
+/* ── dialogs ─────────────────────────────────────── */
+/* The reset at the top of this file sets margin:0 on everything, which also
+   hits the margin:auto the browser gives an open modal <dialog> — so the
+   dialog pinned itself to the top-left corner over the rail instead of
+   centring. Putting margin:auto back is the whole fix. */
+dialog{margin:auto;max-height:calc(100vh - 64px);border-radius:var(--radius);
+  box-shadow:var(--shadow);overflow-y:auto}
+dialog::backdrop{background:rgba(8,11,17,.5)}
+dialog .hd{margin-bottom:14px}
+
+/* ── forms ───────────────────────────────────────── */
+.field{padding:14px 0;border-bottom:1px solid var(--rule);display:grid;
+  grid-template-columns:190px minmax(0,1fr);gap:20px;align-items:baseline}
+.field:last-of-type{border-bottom:0}
+.field>label{font-size:12.5px;font-weight:600;color:var(--ink)}
+.field>label span{display:block;font-weight:400;font-size:11.5px;color:var(--mute);margin-top:4px}
+.field>label b{color:var(--brick);font-weight:600}
+.field input,.field select{width:100%;max-width:420px}
+.field .hint{font-size:12px;color:var(--mute);margin-top:7px;line-height:1.55}
+.actions{display:flex;gap:10px;align-items:center;padding:18px 0}
+
+/* ── empty state ─────────────────────────────────── */
+.empty{padding:40px 0;max-width:60ch}
+.empty h3{margin-bottom:8px}
+.empty p{color:var(--mute);margin-bottom:18px;font-size:13px}
+
+.foot{margin-top:30px;padding-top:14px;border-top:1px solid var(--rule);
+  font-size:11px;color:var(--mute);letter-spacing:.02em;
+  display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+/* ── analytics: lede, panel grid, key ledger ───────────── */
+/* One sentence carrying the two headline numbers, so the cards below do not
+   have to repeat them. */
+.lede{background:var(--paper-2);border:1px solid var(--rule);border-radius:13px;
+  padding:18px 22px;margin-bottom:16px}
+.lede p{margin:0;font-size:16.5px;line-height:1.6;color:var(--ink-2);max-width:80ch}
+.lede b{color:var(--ink);font-weight:650}
+.lede .amb{color:var(--amber);font-weight:650}
+
+/* Panels side by side. .panel carries its own margin-top for the stacked
+   case, which would stagger the rows here. */
+.grid{display:grid;gap:16px;margin-top:16px}
+.grid.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid>.panel{margin-top:0}
+
+/* auto-fit drops four cards to 3+1 around 1100px and orphans the fourth. */
+.figures.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* A short gloss on a panel title: what the panel is for, in the reader's
+   words rather than the schema's. */
+.hd h2{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.hd .why{font-family:var(--sans);font-size:12px;color:var(--mute);
+  font-weight:400;text-transform:none;letter-spacing:0}
+
+.verbs{display:flex;flex-direction:column;gap:11px;padding:4px 18px 18px}
+.verbs>div{display:grid;grid-template-columns:58px minmax(0,1fr) 40px;
+  align-items:center;gap:11px}
+.verbs .v{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--amber)}
+.verbs .n{font-family:var(--mono);font-size:12px;color:var(--ink-2);
+  text-align:right;font-variant-numeric:tabular-nums}
+.verbs .share>span{background:var(--amber)}
+
+/* A label/value ledger. table-layout:fixed because .panel scrolls its
+   overflow, so a table wider than its column hides the values instead of
+   wrapping them. */
+.kv{width:100%;table-layout:fixed;border-top:1px solid var(--rule)}
+.kv td{padding:11px 18px;font-size:12.5px;border-bottom:1px solid var(--rule);
+  overflow-wrap:anywhere}
+.kv tr:last-child td{border-bottom:0}
+.kv td:first-child{width:56%;color:var(--ink-2)}
+.kv td:last-child{text-align:right;font-family:var(--mono);color:var(--ink);
+  font-variant-numeric:tabular-nums}
+.kv td small{display:block;font-family:var(--sans);font-size:11px;
+  color:var(--mute);margin-top:3px}
+
+/* ── analytics: the daily chart ───────────────────────── */
+.chart-panel .hd{padding-bottom:10px}
+.hd-note{font-family:var(--sans);font-size:12px;color:var(--mute);text-decoration:none}
+a.hd-note:hover{color:var(--slate)}
+.chart-host{padding:2px 18px 14px}
+.chart{display:block;width:100%;height:auto;overflow:visible}
+/* Columns carry the one series on this chart, so they take the one hue. */
+.chart .col{fill:var(--slate)}
+.chart .col:hover{fill:var(--primary)}
+/* Errors are a fault, so they take the colour faults take everywhere else in
+   the app. They are never on the same plot as the requests they came from --
+   a handful against a few hundred would sit flat on the baseline. */
+.chart .col.bad{fill:var(--brick)}
+.chart .col.bad:hover{fill:var(--brick)}
+/* One step off the surface, and horizontal only: a time axis gets no
+   vertical gridlines. */
+.chart .grid{stroke:var(--rule);stroke-width:1}
+/* The average is a reference line, not a series: dashed, secondary ink. */
+.chart .mean{stroke:var(--mute);stroke-width:1.5;stroke-dasharray:6 4}
+.chart .tick{font-family:var(--mono);font-size:11px;fill:var(--mute);
+  font-variant-numeric:tabular-nums}
+.chart .tick.r{text-anchor:end}
+.chart-msg{font-size:12.5px;color:var(--mute);padding:28px 0;margin:0;text-align:center}
+
+/* Share of the busiest endpoint. A track and a fill from the same hue --
+   the bar is the value, so it needs no number beside it. */
+.share{display:block;width:104px;height:6px;border-radius:999px;
+  background:var(--raised);overflow:hidden}
+.share>span{display:block;height:100%;border-radius:999px;background:var(--slate)}
+td.bad{color:var(--brick)}
+
+/* ── the pre-login screens ───────────────────────────── */
+/* One card, centred, no rail: there is no workspace to navigate yet. body is
+   a flex row for the rail layout, so the shell takes the whole row. */
+.auth{flex:1;min-height:100vh;display:grid;place-items:center;padding:32px 20px}
+.auth-wrap{width:100%;max-width:412px}
+.auth-brand{display:flex;align-items:center;justify-content:center;gap:11px;
+  margin-bottom:26px}
+.auth-brand .mark{width:38px;height:38px;flex:none;border-radius:11px;
+  background:linear-gradient(135deg,var(--primary),var(--accent));
+  display:grid;place-items:center;box-shadow:0 0 12px rgba(37,106,244,.3)}
+.auth-brand b{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.auth-head{text-align:center;margin-bottom:22px}
+.auth-head h1{font-size:25px;letter-spacing:-.025em;margin:0 0 7px}
+.auth-head p{font-size:13px;color:var(--mute);margin:0}
+.auth-card{background:var(--paper-2);border:1px solid var(--rule);
+  border-radius:15px;padding:26px 24px;box-shadow:var(--shadow)}
+
+/* A labelled input with a leading icon. The icon is decoration for a field
+   the label already names, so it never carries meaning on its own. */
+.ifield{display:block;margin-bottom:16px}
+.ifield>span{display:flex;align-items:baseline;justify-content:space-between;
+  gap:12px;margin-bottom:6px}
+.ifield label,.ifield>span>label{font-size:11px;font-weight:700;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--mute)}
+.ifield .wrap{position:relative;display:block}
+.ifield .wrap>.ico{position:absolute;left:12px;top:50%;margin-top:-9px;
+  color:var(--mute);pointer-events:none}
+.ifield input{width:100%;height:42px;padding:0 13px 0 38px;border-radius:10px;
+  background:var(--paper);font-size:13.5px}
+.ifield input:focus{background:var(--white)}
+.ifield .peek{position:absolute;right:9px;top:50%;margin-top:-14px;width:28px;
+  height:28px;border:0;background:transparent;color:var(--mute);cursor:pointer;
+  display:grid;place-items:center;border-radius:7px}
+.ifield .peek:hover{color:var(--ink);background:var(--raised)}
+.ifield .peek .eye-off{display:none}
+.ifield .peek[aria-pressed="true"] .eye-on{display:none}
+.ifield .peek[aria-pressed="true"] .eye-off{display:block}
+.ifield .hint{display:block;font-size:11.5px;color:var(--mute);margin-top:6px;
+  line-height:1.5}
+
+.auth-check{display:flex;align-items:center;gap:9px;margin-bottom:18px}
+.auth-check input{width:15px;height:15px;padding:0}
+.auth-check label{font-size:13px;color:var(--ink-2);cursor:pointer}
+.auth-link{font-size:11.5px;font-weight:600;color:var(--slate);text-decoration:none}
+.auth-link:hover{text-decoration:underline}
+
+/* Full-width actions: on this card a button is the only thing to do. */
+.auth-card .btn{width:100%;justify-content:center;padding:12px 15px}
+.auth-rule{display:flex;align-items:center;gap:12px;margin:20px 0 16px;
+  font-size:10.5px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--mute)}
+.auth-rule:before,.auth-rule:after{content:"";flex:1;height:1px;background:var(--rule)}
+.auth-foot{text-align:center;font-size:11.5px;color:var(--mute);margin-top:18px;
+  line-height:1.65}
+.auth-foot a{color:var(--mute)}
+
+/* A result screen: one big state glyph, then what happened and what to do. */
+.auth-badge{width:64px;height:64px;margin:0 auto 18px;border-radius:18px;
+  display:grid;place-items:center;background:rgba(37,106,244,.12);
+  border:1px solid rgba(37,106,244,.25);color:var(--slate)}
+.auth-badge.ok{background:rgba(16,163,116,.12);border-color:rgba(16,163,116,.3);
+  color:var(--moss)}
+.auth-badge.warn{background:var(--brick-tint);border-color:rgba(240,120,122,.35);
+  color:var(--brick)}
+.pwrules{display:flex;flex-direction:column;gap:5px;margin-top:9px}
+.pwrules li{display:flex;align-items:center;gap:7px;font-size:11.5px;
+  color:var(--mute);list-style:none}
+.pwrules li .met{display:none}
+.pwrules li.ok{color:var(--moss)}
+.pwrules li.ok .met{display:block}
+.pwrules li.ok .unmet{display:none}
+.pwrules .dot{width:14px;height:14px;flex:none;display:grid;place-items:center}
+.pwrules .dot:before{content:"";width:5px;height:5px;border-radius:50%;
+  background:var(--rule-2)}
+/* What to do next: an icon the sentence beside it already explains. */
+.steps{border:1px solid var(--rule);border-radius:12px;background:var(--paper);
+  padding:15px 16px;margin-bottom:18px;display:flex;flex-direction:column;gap:11px}
+.steps div{display:flex;align-items:flex-start;gap:10px;font-size:12.5px;
+  color:var(--ink-2);line-height:1.55}
+.steps .ico{flex:none;margin-top:1px;color:var(--mute)}
+/* Shown only when no mail provider is configured, so it must look unlike
+   the rest of the page rather than blend into it. */
+.devbox{border:1px solid rgba(214,158,46,.4);background:rgba(214,158,46,.09);
+  border-radius:12px;padding:14px 15px;margin-bottom:18px}
+.devbox b{display:block;font-size:10.5px;font-weight:700;letter-spacing:.13em;
+  text-transform:uppercase;color:#B7791F;margin-bottom:7px}
+.devbox p{font-size:12px;color:var(--ink-2);margin:0 0 11px;line-height:1.55}
+.devbox .otp{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;background:var(--paper);border:1px solid var(--rule);
+  border-radius:9px;padding:9px 13px;margin-top:11px;font-size:11.5px;
+  color:var(--mute)}
+.devbox .otp b{display:inline;font-family:var(--mono);font-size:17px;
+  letter-spacing:.3em;color:var(--ink);margin:0;text-transform:none}
+.auth-say{text-align:center;font-size:13px;color:var(--ink-2);
+  line-height:1.6;margin:0 0 18px}
+.auth-theme{position:fixed;top:18px;right:18px;z-index:5}
+
+/* ── responsive: one place, widest first ─────────────── */
+@media (max-width:1240px){
+  .figures.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:1100px){
+  .field{grid-template-columns:minmax(0,1fr);gap:8px}
+}
+@media (max-width:900px){
+  .grid.c2{grid-template-columns:minmax(0,1fr)}
+  .lede p{font-size:15px}
+}
+@media (max-width:820px){
+  body{display:block}
+  .rail{width:auto;position:static;height:auto;flex-direction:row;align-items:center;
+    border-right:0;border-bottom:1px solid var(--rule);overflow-x:auto}
+  .rail nav{display:flex;padding:0;gap:0}
+  .rail nav a{white-space:nowrap;padding:13px 13px;border-radius:0;border:0}
+  .rail nav a[aria-current]{background:transparent;border:0;
+    box-shadow:inset 0 -2px 0 var(--primary)}
+  .sec,.chip,.brand .name span{display:none}
+  .brand{border-bottom:0;border-right:1px solid var(--rule);padding:12px 16px;flex:none}
+  main{padding:0 18px 36px}
+  .page-head{margin:0 -18px 20px;padding:14px 18px;position:static}
+  h1{font-size:20px}
+  .figures,.figures.four{grid-template-columns:1fr;gap:12px}
+  .figures dd{font-size:23px}
+  /* a ledger stays a ledger: scroll it rather than break the paths */
+  .panel table{min-width:620px}
+  .toolbar{font-size:12px}
+}

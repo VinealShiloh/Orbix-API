@@ -1,0 +1,111 @@
+{% extends "_base.html" %}
+{% set active_page = "dashboard" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block subtitle %}
+<p>Welcome back, {{ user.username }}. Every endpoint below is read-only — nothing
+here can write to your database.</p>
+{% endblock %}
+
+{% block actions %}
+<div style="display:flex;gap:9px">
+  <a class="btn" href="/connections/add">Add database</a>
+  <a class="btn pri" href="/generator">New endpoint</a>
+</div>
+{% endblock %}
+
+{% block body %}
+<dl class="figures">
+  <div>
+    <dt>Endpoints</dt>
+    <dd>{{ stats.total_apis }}</dd>
+  </div>
+  <div>
+    <dt>Databases</dt>
+    <dd>{{ stats.total_connections }}</dd>
+  </div>
+  <div>
+    <dt>Requests today</dt>
+    <dd>{{ "{:,}".format(stats.total_requests_today) }}</dd>
+  </div>
+  <div class="refused">
+    <dt>Writes refused</dt>
+    <dd>{{ "{:,}".format(stats.writes_refused_today) }}</dd>
+  </div>
+</dl>
+
+<div class="panel" style="margin-top:26px">
+  <div class="hd">
+    <h2>Endpoints</h2>
+    <a href="/generator" style="font-family:var(--sans);font-size:12px">All endpoints &rarr;</a>
+  </div>
+
+  {% if stats.recent_apis %}
+  <table>
+    <thead><tr>
+      <th>Endpoint</th>
+      <th>Source</th>
+      <th>Created</th>
+      <th>State</th>
+    </tr></thead>
+    <tbody>
+      {% for api in stats.recent_apis %}
+      <tr>
+        <td>
+          {# Always GET. A row declared before 2026-12-14 may still store a write
+             verb; it is never served, so it is never shown as one. #}
+          <span class="verb">GET</span><span class="path">{{ api.base_path }}</span>
+          <button type="button" class="btn small js-copy-endpoint" data-copy-path="{{ api.base_path }}"
+                  title="Copy full URL"
+                  style="margin-left:8px;vertical-align:1px">Copy</button>
+          <span class="sub">{{ api.api_name }} &middot; {{ api.schema_name }}.{{ api.table_name }}</span>
+        </td>
+        <td>
+          {{ api.connection_name }}
+          <span class="sub">{{ api.db_type }}</span>
+        </td>
+        <td class="num">{{ api.created_at.strftime('%Y-%m-%d') if api.created_at else '—' }}</td>
+        <td>
+          {% if api.is_active %}
+          <span class="state ok">Active</span>
+          {% else %}
+          <span class="state off">Inactive</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">
+    <h3>No endpoints yet</h3>
+    <p>Get started by creating your first API from a database table.</p>
+    <a class="btn pri" href="/generator">Create your first endpoint</a>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+// Values ride in data attributes, never in a handler body — an attribute value
+// is inert text, where an onclick string would be compiled as code.
+document.querySelectorAll('.js-copy-endpoint').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var fullUrl = window.location.origin + btn.dataset.copyPath;
+        var done = function () {
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 2000);
+        };
+        navigator.clipboard.writeText(fullUrl).then(done).catch(function () {
+            var inp = document.createElement('input');
+            inp.value = fullUrl;
+            document.body.appendChild(inp);
+            inp.select();
+            document.execCommand('copy');
+            document.body.removeChild(inp);
+            done();
+        });
+    });
+});
+</script>
+{% endblock %}

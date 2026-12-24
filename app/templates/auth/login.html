@@ -1,0 +1,75 @@
+{% extends "_auth_base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block heading %}Welcome back{% endblock %}
+{% block sub %}<p>Sign in to your read-only API workspace.</p>{% endblock %}
+
+{% block body %}
+{% if notice %}
+<div class="note"><b>Done</b>{{ notice }}</div>
+{% endif %}
+
+{% if error %}
+<div class="note warn">
+  <b>Could not sign in</b>{{ error }}
+</div>
+{% endif %}
+
+<form action="/auth/login" method="POST">
+  <label class="ifield">
+    <span><label>Email or username</label></span>
+    <span class="wrap">
+      {{ i.icon('user') }}
+      <input name="email" type="text" value="{{ email or '' }}" required
+             autocomplete="username" placeholder="name@company.com">
+    </span>
+  </label>
+
+  <div class="ifield">
+    <span>
+      <label for="passwordInput">Password</label>
+      <a class="auth-link" href="/auth/forgot-password">Forgot password?</a>
+    </span>
+    <span class="wrap">
+      {{ i.icon('lock') }}
+      <input id="passwordInput" name="password" type="password" required
+             autocomplete="current-password" placeholder="••••••••">
+      <button type="button" class="peek" id="togglePassword" tabindex="-1"
+              aria-pressed="false" aria-label="Show password">
+        {{ i.icon('eye', 17, 'eye-on') }}
+        {{ i.icon('eye-off', 17, 'eye-off') }}
+      </button>
+    </span>
+  </div>
+
+  <div class="auth-check">
+    <input type="checkbox" name="remember_me" id="remember">
+    <label for="remember">Keep me signed in</label>
+  </div>
+
+  <button type="submit" class="btn pri">
+    {{ i.icon('login', 15) }} Sign in
+  </button>
+</form>
+
+<div class="auth-rule">New to Orbix?</div>
+<a href="/auth/signup" class="btn">
+  {{ i.icon('user-plus', 15) }} Create a free account
+</a>
+{% endblock %}
+
+{% block foot %}
+<p class="auth-foot">
+  By signing in you agree to our Terms of Service and Privacy Policy.
+</p>
+<script>
+  // aria-pressed drives both the glyph (in CSS) and what a screen reader
+  // announces, so the state lives in one place.
+  document.getElementById('togglePassword').addEventListener('click', function () {
+      var input = document.getElementById('passwordInput');
+      var shown = this.getAttribute('aria-pressed') === 'true';
+      this.setAttribute('aria-pressed', shown ? 'false' : 'true');
+      this.setAttribute('aria-label', shown ? 'Show password' : 'Hide password');
+      input.type = shown ? 'password' : 'text';
+  });
+</script>
+{% endblock %}

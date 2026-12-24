@@ -1,0 +1,36 @@
+# gitleaks config — extends the default ruleset, then allowlists the places
+# where intentional placeholder "secrets" live (docs teaching the API surface,
+# template snippets showing curl examples, test fixtures using obvious dummies).
+#
+# Goal: real secrets in real source code = build fails. Placeholder strings
+# like "your-key-here" or "orbix_abc" in docs/templates/tests = silent.
+#
+# To add a path: extend the `paths` regex below.
+# To add a placeholder pattern: extend `regexes`.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documentation, templates, and test fixtures with placeholder secrets"
+
+paths = [
+    '''(?i)^docs/.*''',
+    '''(?i)^app/templates/.*''',
+    '''(?i)^tests/.*''',
+    '''(?i)^README\.md$''',
+    '''(?i)^Project_Doc\.md$''',
+]
+
+# Obvious placeholder patterns — case-insensitive substring matches against
+# the candidate secret. If gitleaks flags a "secret" containing any of these,
+# it's a doc/example, not a real leak.
+regexes = [
+    '''(?i)your[-_]?(api[-_]?)?key''',
+    '''(?i)your[-_]?api[-_]?key[-_]?here''',
+    '''(?i)REPLACE[-_]?ME''',
+    '''(?i)example[-_]?key''',
+    '''(?i)placeholder''',
+    '''(?i)orbix_(abc|xyz|test|example)''',
+    '''(?i)test[-_]?only''',
+]

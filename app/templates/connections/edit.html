@@ -1,0 +1,156 @@
+{% extends "_base.html" %}
+{% set active_page = "databases" %}
+{% set error_msg = error %}
+
+{% block title %}Manage database{% endblock %}
+
+{% block subtitle %}
+<p>Editing <span class="path">{{ connection.connection_name }}</span> —
+<span class="num">{{ connection.host }}:{{ connection.port }}</span>.
+Changing a password here does not change it on the database; fix it at the source first, then
+test.</p>
+{% endblock %}
+
+{% block actions %}
+<div style="display:flex;gap:9px">
+  <a class="btn" href="/connections/" style="text-decoration:none">All databases</a>
+</div>
+{% endblock %}
+
+{% block body %}
+
+<dl class="figures">
+  <div>
+    <dt>Engine</dt>
+    <dd style="font-size:19px">{{ connection.db_type_name }}</dd>
+  </div>
+  <div>
+    <dt>Tests run</dt>
+    <dd>{{ connection.connection_test_count or 0 }}</dd>
+  </div>
+  <div{% if connection.last_connection_status == 'failed' %} class="warn"{% endif %}>
+    <dt>State</dt>
+    <dd style="font-size:19px">
+      {%- if connection.last_connection_status == 'connected' %}Active
+      {%- elif connection.last_connection_status == 'failed' %}Degraded
+      {%- else %}Unknown{% endif -%}
+    </dd>
+  </div>
+  <div>
+    <dt>Last tested</dt>
+    <dd style="font-size:19px">
+      {%- if connection.last_connected_at %}{{ connection.last_connected_at.strftime('%Y-%m-%d') }}
+      {%- else %}—{% endif -%}
+    </dd>
+  </div>
+</dl>
+
+<form method="POST" action="/connections/{{ connection.id }}/edit" id="editForm">
+
+  <div class="panel" style="margin-top:4px">
+    <h2>Connection</h2>
+
+    <div class="field">
+      <label for="connection_name">Name <b>*</b><span>Shown in the connection list and in logs.</span></label>
+      <div><input id="connection_name" type="text" name="connection_name"
+                  value="{{ connection.connection_name }}" required placeholder="Production Database"></div>
+    </div>
+
+    <div class="field">
+      <label>Engine<span>Set when the connection was created and not editable.</span></label>
+      <div><span class="num">{{ connection.db_type_name }}</span></div>
+    </div>
+
+    <div class="field">
+      <label for="host">Host <b>*</b></label>
+      <div><input id="host" type="text" name="host" value="{{ connection.host }}"
+                  required placeholder="db.internal.example.com"></div>
+    </div>
+
+    <div class="field">
+      <label for="port">Port <b>*</b></label>
+      <div><input id="port" type="number" name="port" value="{{ connection.port }}" required style="max-width:140px"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Credentials</h2>
+
+    <div class="field">
+      <label for="username">Username <b>*</b></label>
+      <div><input id="username" type="text" name="username" value="{{ connection.username }}"
+                  required placeholder="orbix_ro"></div>
+    </div>
+
+    <div class="field">
+      <label for="password">Password<span>Blank = keep existing.</span></label>
+      <div>
+        <input id="password" type="password" name="password" placeholder="••••••••">
+        <div class="hint">
+          <button type="button" class="btn" id="password-toggle">Show password</button>
+          Leave this blank and the stored password is kept unchanged.
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="default_database">Database <b>*</b></label>
+      <div><input id="default_database" type="text" name="default_database"
+                  value="{{ connection.default_database }}" required placeholder="myapp_db"></div>
+    </div>
+  </div>
+
+  <div class="note" id="test-result" hidden><b id="test-result-label">Test</b><span id="test-result-text"></span></div>
+
+  <div class="actions">
+    <button type="button" class="btn" id="test-btn">Test connection</button>
+    <button type="submit" class="btn pri">Update connection</button>
+    <a href="/connections/" style="font-family:var(--sans);font-size:12.5px;margin-left:4px">Cancel</a>
+  </div>
+
+</form>
+
+<script>
+document.getElementById('password-toggle').addEventListener('click', function() {
+    const input = document.getElementById('password');
+    const on = input.type === 'password';
+    input.type = on ? 'text' : 'password';
+    this.textContent = on ? 'Hide password' : 'Show password';
+});
+
+document.getElementById('test-btn').addEventListener('click', function() {
+    const form = document.getElementById('editForm');
+    const formData = new FormData(form);
+    const result = document.getElementById('test-result');
+    const label = document.getElementById('test-result-label');
+    const text = document.getElementById('test-result-text');
+
+    result.hidden = false;
+    if (!formData.get('password')) {
+        result.classList.remove('warn');
+        label.textContent = 'Password needed';
+        text.textContent = 'Please enter a password to test the connection.';
+        return;
+    }
+
+    result.classList.remove('warn');
+    label.textContent = 'Testing';
+    text.textContent = 'Opening a session…';
+
+    fetch('/connections/test-before-save', { method: 'POST', body: formData })
+        .then(res => res.json())
+        .then(data => {
+            result.classList.toggle('warn', !data.success);
+            label.textContent = data.success ? 'Connected' : 'Test failed';
+            text.textContent = data.message;
+        })
+        .catch(err => {
+            result.classList.add('warn');
+            label.textContent = 'Test failed';
+            text.textContent = err.message;
+        });
+});
+</script>
+{% endblock %}
+
+{% block foot_right %}Credentials encrypted at rest — read sessions only{% endblock %}

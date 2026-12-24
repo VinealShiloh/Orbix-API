@@ -1,0 +1,43 @@
+name: gitleaks
+
+# Scan every push and PR for committed secrets. Cheap (~10s) and catches
+# the kind of mistake we've already nearly made twice this sprint — a
+# DB password pasted into a commit. Fail the build on any finding so the
+# operator sees it before the secret is anywhere persistent.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan for committed secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          # gitleaks needs the full history to scan past commits, not just HEAD
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        # SHA-pinned to the commit the v2 tag pointed at on 2026-07-02.
+        # Third-party action: pin so a compromised or moved tag can't
+        # exfiltrate secrets from this workflow's context.
+        # Bump: `gh api repos/gitleaks/gitleaks-action/git/refs/tags`,
+        # then resolve the tag object to its underlying commit.
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # .gitleaks.toml at repo root extends default rules and allowlists
+          # docs/templates/tests where placeholder secrets intentionally live.
+          GITLEAKS_CONFIG: .gitleaks.toml
+          # No GITLEAKS_LICENSE needed for public repos / personal use.
+          # If/when this repo goes private + org, set GITLEAKS_LICENSE secret.
