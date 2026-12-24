@@ -52,5 +52,9 @@ ROADMAP.md
 TODO.md
 MEMORY.md
 
+# README.md is the only published document.
+*.md
+!/README.md
+
 # Written by tests/verify.py — overwritten each run, never committed
 .verify-last.txt

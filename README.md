@@ -1,164 +1,81 @@
 # Orbix
 
-Turn a SQL database into read-only REST APIs. Self-hosted, one compose file.
+Turn a SQL database into read-only REST APIs, without writing code. Runs on
+your own machine.
 
-Connect a database, declare endpoints over its tables, and get REST endpoints
-with filtering, sorting, pagination and column selection — in JSON, CSV or
-Parquet. Nothing you declare can write to your database: every mutating HTTP
-verb is refused at the transport layer with `405 Allow: GET`.
+## Quick start
 
-## Quickstart
+**1. Install Docker.** Get [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
+(macOS, Windows) or Docker Engine (Linux), and check it with `docker --version`.
 
-**You need Docker first.** Install [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
-(macOS, Windows) or Docker Engine (Linux) — nothing here installs it for you.
-Check it is working with `docker --version`.
+**2. Start Orbix.**
 
 ```bash
 git clone https://github.com/VinealShiloh/Orbix-API.git
 cd Orbix-API
-cp .env.example .env       # no edits needed
+cp .env.example .env
 docker compose up --build
 ```
 
-That builds the app, starts Postgres and Redis, applies every migration,
-generates its own secrets and serves on port 8000. No Python install, no
-database setup, no API keys and nothing to edit first.
+There is nothing to edit. The database, the tables and the secret keys are set
+up for you.
 
-Open <http://localhost:8000> and sign up with your own email and password.
-**That account is the admin, and the only account on this install.** There is
-no default password to look up or change. You will be shown a **recovery code
-once**: write it down. It is how you reset the password, and the only
-other way in is `docker compose exec app python -m app.reset_password` on the
-machine itself. No email is sent and none is needed.
+**3. Open <http://localhost:8000>.**
 
-That account arrives with a small demo database already attached — invented
-customers and orders, seeded into the same Postgres, read-only, never leaving
-your machine. Publish an endpoint from it to see the shape of the thing before
-connecting a database of your own.
+## Admin login
 
-`.env.example` ships `ENVIRONMENT=development` because the quickstart serves
-plain HTTP, and production mode uses a cookie that browsers only accept over
-HTTPS.
+There is no built-in username or password. **You create the admin account the
+first time you open Orbix:**
 
-**Before putting an instance on the internet**, read `SECURITY.md`, then:
+1. Click **Create a free account**.
+2. Choose your own username, email and password.
+3. Save the **recovery code** you are shown. It appears only once, and it is how
+   you reset a forgotten password.
 
-- put it behind a reverse proxy that terminates HTTPS, and set
-  `ENVIRONMENT=production` in `.env`
-- set a real `PLATFORM_DB_PASSWORD` in `.env` before the first start
-- back up the generated keys, separately from the database. They are the only
-  thing that can decrypt your stored database credentials:
+That account is the admin, and the only account on your install. No email is
+sent.
 
-  ```bash
-  docker compose cp app:/app/secrets/secrets.json ../orbix-secrets.json
-  ```
-
-| Service | URL | Purpose |
-|---|---|---|
-| App | http://localhost:8000 | Web UI and API endpoints |
-| Health | http://localhost:8000/health | Status and DB connectivity |
-| Platform DB | localhost:5432 | Orbix's own Postgres |
-| Redis | localhost:6379 | Snapshot cache for scheduled jobs |
-
-## Databases it talks to
-
-7 driver modules, 12 connector types, 4 dialects.
-
-| Dialect | Connectors |
-|---|---|
-| PostgreSQL | self-managed, Supabase, Neon, Amazon RDS, Google Cloud SQL |
-| MySQL | self-managed, Amazon RDS, Google Cloud SQL, PlanetScale |
-| SQL Server | self-managed, Azure SQL |
-| ClickHouse | self-managed |
-
-SSL is enforced on every cloud connector. Connection hosts are checked against
-an SSRF guard that rejects private, loopback and cloud-metadata addresses.
-
-## Using an endpoint
+Lost both the password and the recovery code? Run this on the same machine:
 
 ```bash
-curl -H "X-API-Key: $KEY" \
-  "http://localhost:8000/api/customers?status=active&sort=-created_at&limit=50"
+docker compose exec app python -m app.reset_password
 ```
 
-| Parameter | Does |
-|---|---|
-| `?column=value` | filter (operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like`, `in`) |
-| `?sort=-column` | sort, `-` for descending |
-| `?limit=` `?offset=` | paginate — max page size 1000 |
-| `?fields=a,b,c` | restrict columns |
-| `?format=json\|csv\|parquet` | response format |
+## Your first API
 
-Each endpoint also publishes its own OpenAPI spec.
+A small demo database is already connected, so you can try this straight away.
 
-## Docker
+1. Create an API from one of the demo tables.
+2. Create an API key.
+3. Call it, using the path Orbix shows you:
 
 ```bash
-docker-compose up -d           # background
-docker-compose down            # stop, keep data
-docker-compose down -v         # stop and wipe
-docker-compose logs -f app     # tail logs
+curl -H "X-API-Key: YOUR_KEY" "http://localhost:8000/api/YOUR_PATH?limit=10"
 ```
 
-### Without cloning
+Then connect your own PostgreSQL, MySQL, SQL Server or ClickHouse database.
 
-An all-in-one image — app, Postgres and Redis in one container, for amd64 and
-arm64 — is published to GHCR from `main`:
+**Is your database on this computer or your local network?** Add this line to
+`.env`, then run `docker compose up -d`:
+
+```
+ORBIX_ALLOW_PRIVATE_DB_HOSTS=true
+```
+
+For a database on this computer, use `host.docker.internal` as the host, not
+`localhost`.
+
+## Stop, start and update
 
 ```bash
-docker run -d --name orbix -p 8000:8000 \
-  -v orbix-data:/var/lib/postgresql/data \
-  -v orbix-secrets:/app/secrets \
-  ghcr.io/vinealshiloh/orbix:selfhost
+docker compose down                             # stop, keep your data
+docker compose up -d                            # start again
+git pull && docker compose up --build -d        # update
 ```
 
-Keep both volumes: one holds the data, the other the keys that decrypt it. See
-[docker/selfhost/README.md](docker/selfhost/README.md) for backups and upgrades.
-
-## Development
-
-Needs Python 3.13. The unit tests use no database and no network.
-
-```bash
-python3.13 -m venv venv        # once
-source venv/bin/activate       # every time; tests assume the venv
-pip install -r requirements.lock
-pytest tests/unit
-pytest tests/unit/test_api_proxy_helpers.py -k filter    # a single test
-```
-
-## Where things are
-
-| | |
-|---|---|
-| `app/routes/` | HTTP surface; `api_proxy.py` is the query path |
-| `app/drivers/` | database drivers |
-| `app/services/` | business logic |
-| `app/templates/` | Jinja UI |
-| `migrations/` | schema migrations, auto-applied at boot |
-
-## Project documents
-
-| | |
-|---|---|
-| `ARCHITECTURE.md` | the seams that are not obvious from the code |
-| `SECURITY.md` | what Orbix protects against, what it does not, how to report a hole |
-| `CLAUDE.md` | rules for AI agents working in this repo |
-| `LICENSE` | GNU AGPL-3.0 |
-
-## Status
-
-Working today: REST endpoints, an OpenAPI spec for each one, API keys,
-analytics and scheduled snapshot refreshes. GraphQL is experimental and its
-routes will change.
+`docker compose down -v` deletes everything, including your account and saved
+connections.
 
 ## Licence
 
-[GNU AGPL-3.0](LICENSE). Copyright © 2026 Vineal Shiloh.
-
-Run it, modify it, self-host it, use it commercially — all permitted, and
-nothing you do privately creates an obligation.
-
-The one condition that matters: if you run a **modified** Orbix as a network
-service for other people, you have to publish your modifications under the
-same licence. Using unmodified Orbix to serve your own APIs triggers nothing.
-Neither does modifying it for internal use.
+[GNU AGPL-3.0](LICENSE)
