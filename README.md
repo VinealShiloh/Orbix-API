@@ -3,6 +3,8 @@
 Turn a SQL database into read-only REST APIs, without writing code. Runs on
 your own machine.
 
+**[Watch the 2-minute walkthrough](docs/orbix-walkthrough.mp4)**
+
 ## Quick start
 
 **1. Install Docker.** Get [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
