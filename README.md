@@ -70,12 +70,11 @@ For a database on this computer, use `host.docker.internal` as the host, not
 
 ## Your first AI agent
 
-Ask questions about your database in plain words. Use it in your preferred
-AI tool. Claude Code and Codex get a ready-made file; any other tool that
-supports MCP gets the connection details to paste.
+Ask questions about your database in plain words. Use it in Claude Code, Codex or
+GitHub Copilot in VS Code.
 
 1. Open **Databases** and click **Create agent** next to a database.
-2. Choose which AI you use: Claude Code, Codex or another app that supports MCP.
+2. Choose which AI you use: Claude Code, Codex or GitHub Copilot.
 3. Click **Create agent** and follow the steps on the page.
 
 Then ask it something, such as "Which product category sells the most units?"
@@ -85,7 +84,7 @@ APIs from it. It can't change your data or create keys. Every agent key expires,
 and you can see what the agent did or switch it off on the **Agents** page.
 
 **Where your data goes:** the rows an agent reads are usually sent to the company
-behind your AI app, such as Anthropic or OpenAI. Only use databases you are happy
+behind your AI app, such as Anthropic, OpenAI or GitHub. Only use databases you are happy
 to share that way.
 
 ## Stop, start and update

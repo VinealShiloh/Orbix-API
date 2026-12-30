@@ -40,33 +40,28 @@ Authorization: Bearer {{ raw_key }}</pre>
 {% if ready %}
 <div class="panel" id="agent-ready">
   <h2>Your agent is ready</h2>
-  {% if ready.app == "other" %}
   <div class="note warn">
-    <b>Shown once</b>
-    Copy both parts now. Orbix stores only a hash, so it cannot show this key again.
-  </div>
-  <p>1. In your AI app, add an MCP server with this address and header:</p>
-<pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ mcp_url }}
-Authorization: Bearer {{ ready.key }}</pre>
-  <p>2. Paste these instructions into the agent, project or chat:</p>
-  <div class="actions"><button type="button" class="btn pri" id="copyInstructions">Copy instructions</button></div>
-<pre id="agentFile" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow-y:auto" tabindex="0">{{ ready.file }}</pre>
-  <div class="note">
-    <b>Check what else your app may do</b>
-    Orbix keeps the database read-only. It cannot limit your app's other tools, such as running commands.
-  </div>
-  {% else %}
-  <div class="note warn">
+    {% if ready.connect %}
+    <b>Do both parts now</b>
+    The command in step 3 holds the agent's key, so treat it like a password. Orbix cannot show it again.
+    {% else %}
     <b>Download it now</b>
     The file holds the agent's key, so treat it like a password. Orbix cannot show it again.
+    {% endif %}
   </div>
   <p>1. Download the agent.</p>
   <div class="actions"><button type="button" class="btn pri" id="downloadAgent"
        data-file="{{ ready.filename }}">Download {{ ready.filename }}</button></div>
   <p>2. Move it to the <span class="path">{{ ready.folder }}</span> folder in your home folder. On Mac or Linux, run:</p>
 <pre style="white-space:pre-wrap;overflow-wrap:anywhere">mkdir -p ~/{{ ready.folder }} && mv ~/Downloads/{{ ready.filename }} ~/{{ ready.folder }}/ && chmod 600 ~/{{ ready.folder }}/{{ ready.filename }}</pre>
+  {% if ready.connect %}
+  <p>3. Connect VS Code to Orbix. On Mac or Linux, run:</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">code --add-mcp '{{ ready.connect }}'</pre>
+  <p>4. In VS Code, open Chat, choose <b>{{ ready.id }}</b> in the agent list, then ask a question.</p>
+  {% else %}
   <p>3. Start it, then ask a question.</p>
 <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ ready.start }}</pre>
+  {% endif %}
   {% if ready.app == "codex" %}
   <div class="note">
     <b>What this agent may do in Codex</b>
@@ -74,18 +69,24 @@ Authorization: Bearer {{ ready.key }}</pre>
     already in your Codex settings stay available to it. Tested with Codex 0.180.
   </div>
   {% endif %}
+  {% if ready.app == "copilot" %}
+  <div class="note">
+    <b>What this agent may do in Copilot</b>
+    It gets only Orbix's tools, so it cannot run commands or edit files. VS Code may ask you to
+    allow Orbix the first time.
+  </div>
+  {% endif %}
   <details>
     <summary>See what is in the file</summary>
 <pre id="agentFile" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ ready.file }}</pre>
   </details>
-  {% endif %}
 </div>
 {% endif %}
 
 <div class="note" style="border-bottom:1px solid var(--rule)">
   <b>Where the data goes</b>
   Rows an agent fetches are usually sent to the company that runs it, such as
-  Anthropic or OpenAI. Choose only databases you are happy to share that way.
+  Anthropic, OpenAI or GitHub. Choose only databases you are happy to share that way.
 </div>
 
 {% set expiry_options %}
@@ -98,8 +99,8 @@ Authorization: Bearer {{ ready.key }}</pre>
 <div class="panel">
   <h2>Create an agent for me</h2>
   {% if ready_error %}<div class="note warn"><b>Agent not created</b>{{ ready_error }}</div>{% endif %}
-  <p>Orbix makes an agent that already knows one database. Use it in your preferred
-     AI tool: any tool on your computer that supports MCP.</p>
+  <p>Orbix makes an agent that already knows one database. Use it in Claude Code,
+     Codex or GitHub Copilot.</p>
   <form method="POST" action="/agents/ready-made">
     <div class="field">
       <label for="readyDatabase">Database
@@ -252,11 +253,6 @@ document.addEventListener('DOMContentLoaded', function() {
     if (copy) copy.addEventListener('click', function() {
         navigator.clipboard.writeText(document.getElementById('agentKey').value)
             .then(function() { copy.textContent = 'Copied'; });
-    });
-    var instructions = document.getElementById('copyInstructions');
-    if (instructions) instructions.addEventListener('click', function() {
-        navigator.clipboard.writeText(document.getElementById('agentFile').textContent)
-            .then(function() { instructions.textContent = 'Copied'; });
     });
     var download = document.getElementById('downloadAgent');
     if (download) download.addEventListener('click', function() {

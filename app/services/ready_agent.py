@@ -9,7 +9,8 @@ for Codex a profile, because a Codex agent file cannot hold a connection. Both
 carry the key and have no shell, so text in a row cannot make the agent run
 anything. Claude's gets Orbix's tools alone. Codex's can still ask the person
 to approve a file edit, and keeps any MCP servers in their own config.toml.
-Any other app gets the instructions alone. Orbix runs no AI.
+For GitHub Copilot in VS Code it is an agent without the key, because VS Code
+ignores a connection in that file: a command adds the connection. Orbix runs no AI.
 """
 import json
 import logging
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 DESCRIBED_TABLES = 30
 NAMED_TABLES = 200
 
-APPS = {"claude": "Claude Code", "codex": "Codex", "other": "Any other AI tool (MCP)"}
+APPS = {"claude": "Claude Code", "codex": "Codex", "copilot": "GitHub Copilot (VS Code)"}
 
 
 def _plain(value: Any) -> str:
@@ -95,6 +96,16 @@ http_headers = {{ Authorization = {json.dumps(f"Bearer {key}")} }}
 """
 
 
+def _copilot_file(id_: str, db: str, instructions: str) -> str:
+    return f"""---
+name: {json.dumps(id_)}
+description: {json.dumps(f'Answers questions about the "{db}" database through Orbix. Read-only.')}
+tools: {json.dumps([f"{id_}/*"])}
+---
+
+{instructions}"""
+
+
 def _instructions(conn: Dict[str, Any], tables: str) -> str:
     return f"""You answer questions about one database, "{_plain(conn["connection_name"])}" ({_plain(conn["db_type_name"])}), through Orbix.
 Its source_id is {conn["id"]}. You can read it. You cannot change it, run SQL or create API keys.
@@ -145,4 +156,10 @@ def create(user_id: int, name: str, source_id: int, expires_days: int, mcp_url: 
     elif app == "codex":
         agent |= {"file": _codex_file(id_, text, key, mcp_url),
                   "filename": f"{id_}.config.toml", "folder": ".codex", "start": f"codex --profile {id_}"}
+    else:
+        server = {"name": id_, "type": "http", "url": mcp_url,
+                  "headers": {"Authorization": f"Bearer {key}"}}
+        agent |= {"file": _copilot_file(id_, _plain(conn["connection_name"]), text),
+                  "filename": f"{id_}.agent.md", "folder": ".copilot/agents",
+                  "connect": json.dumps(server)}
     return agent
