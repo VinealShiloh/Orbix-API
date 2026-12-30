@@ -87,9 +87,6 @@ and you can see what the agent did or switch it off on the **Agents** page.
 behind your AI app, such as Anthropic or OpenAI. Only use databases you are happy
 to share that way.
 
-The Codex version has not been tested with a live OpenAI account yet. If
-something doesn't work, please open an issue.
-
 ## Stop, start and update
 
 ```bash
