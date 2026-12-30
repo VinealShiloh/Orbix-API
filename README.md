@@ -1,7 +1,7 @@
 # Orbix
 
-Turn a SQL database into read-only REST APIs, without writing code. Runs on
-your own machine.
+Turn a SQL database into read-only REST APIs, or give it its own AI agent,
+without writing code. Runs on your own machine.
 
 **[Watch the 2-minute walkthrough](docs/orbix-walkthrough.mp4)**
 
@@ -55,7 +55,8 @@ A small demo database is already connected, so you can try this straight away.
 curl -H "X-API-Key: YOUR_KEY" "http://localhost:8000/api/YOUR_PATH?limit=10"
 ```
 
-Then connect your own PostgreSQL, MySQL, SQL Server or ClickHouse database.
+Then connect your own PostgreSQL, MySQL, MariaDB, SQL Server or ClickHouse
+database.
 
 **Is your database on this computer or your local network?** Add this line to
 `.env`, then run `docker compose up -d`:
@@ -66,6 +67,28 @@ ORBIX_ALLOW_PRIVATE_DB_HOSTS=true
 
 For a database on this computer, use `host.docker.internal` as the host, not
 `localhost`.
+
+## Your first AI agent
+
+Ask questions about your database in plain words. The agent runs in your own AI
+app, so you need one, such as Claude Code or Codex.
+
+1. Open **Databases** and click **Create agent** next to a database.
+2. Choose which AI you use: Claude Code, Codex or another app that supports MCP.
+3. Click **Create agent** and follow the steps on the page.
+
+Then ask it something, such as "Which product category sells the most units?"
+
+**What the agent can do:** read the one database you chose, and create read-only
+APIs from it. It can't change your data or create keys. Every agent key expires,
+and you can see what the agent did or switch it off on the **Agents** page.
+
+**Where your data goes:** the rows an agent reads are usually sent to the company
+behind your AI app, such as Anthropic or OpenAI. Only use databases you are happy
+to share that way.
+
+The Codex version has not been tested with a live OpenAI account yet. If
+something doesn't work, please open an issue.
 
 ## Stop, start and update
 
