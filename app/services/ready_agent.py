@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 DESCRIBED_TABLES = 30
 NAMED_TABLES = 200
 
-APPS = {"claude": "Claude Code", "codex": "Codex", "other": "Another AI app"}
+APPS = {"claude": "Claude Code", "codex": "Codex", "other": "Any other AI tool (MCP)"}
 
 
 def _plain(value: Any) -> str:

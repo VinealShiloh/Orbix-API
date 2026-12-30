@@ -70,8 +70,9 @@ For a database on this computer, use `host.docker.internal` as the host, not
 
 ## Your first AI agent
 
-Ask questions about your database in plain words. The agent runs in your own AI
-app, so you need one, such as Claude Code or Codex.
+Ask questions about your database in plain words. Use it in your preferred
+AI tool. Claude Code and Codex get a ready-made file; any other tool that
+supports MCP gets the connection details to paste.
 
 1. Open **Databases** and click **Create agent** next to a database.
 2. Choose which AI you use: Claude Code, Codex or another app that supports MCP.

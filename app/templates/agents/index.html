@@ -98,7 +98,8 @@ Authorization: Bearer {{ ready.key }}</pre>
 <div class="panel">
   <h2>Create an agent for me</h2>
   {% if ready_error %}<div class="note warn"><b>Agent not created</b>{{ ready_error }}</div>{% endif %}
-  <p>Orbix makes an agent that already knows one database. You run it in your own AI app.</p>
+  <p>Orbix makes an agent that already knows one database. Use it in your preferred
+     AI tool: any tool on your computer that supports MCP.</p>
   <form method="POST" action="/agents/ready-made">
     <div class="field">
       <label for="readyDatabase">Database
@@ -151,7 +152,7 @@ Authorization: Bearer {{ ready.key }}</pre>
         <span>Shown on the APIs it makes and in the activity below.</span>
       </label>
       <div><input id="agentName" name="name" type="text" required maxlength="100"
-                  placeholder="e.g. Claude on my laptop"></div>
+                  placeholder="e.g. My laptop agent"></div>
     </div>
     <div class="field">
       <label>Databases it may use
