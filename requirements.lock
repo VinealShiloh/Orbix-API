@@ -1,11 +1,13 @@
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.13.0
+backports.zstd==1.9.0
 bcrypt==5.0.0
 certifi==2026.2.25
 cffi==2.0.0
 charset-normalizer==3.4.7
 click==8.1.8
+clickhouse-connect==1.14.0
 colorama==0.4.6
 cryptography==46.0.7
 dnspython==2.8.0
@@ -20,6 +22,7 @@ idna==3.11
 iniconfig==2.3.0
 itsdangerous==2.2.0
 Jinja2==3.1.6
+lz4==4.4.5
 MarkupSafe==3.0.3
 neo4j==6.1.0
 packaging==26.0

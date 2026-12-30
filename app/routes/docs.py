@@ -17,7 +17,7 @@ from app.core.templates import templates
 
 
 @router.get("/", response_class=HTMLResponse)
-async def docs_page(request: Request):
+def docs_page(request: Request):
     """Display documentation page"""
     try:
         user = require_auth(request)

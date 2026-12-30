@@ -54,19 +54,19 @@ class UpdateJobRequest(BaseModel):
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 @router.get("/intervals")
-async def list_intervals(user=Depends(require_auth)):
+def list_intervals(user=Depends(require_auth)):
     """Return the available refresh interval options for the UI picker."""
     return JSONResponse({"intervals": scheduler_service.INTERVAL_OPTIONS})
 
 
 @router.get("/jobs")
-async def list_jobs(request: Request, user=Depends(require_auth)):
+def list_jobs(request: Request, user=Depends(require_auth)):
     jobs = scheduler_service.get_jobs_for_user(user["id"])
     return JSONResponse({"jobs": jobs})
 
 
 @router.post("/jobs")
-async def create_job(body: CreateJobRequest, request: Request, user=Depends(require_auth)):
+def create_job(body: CreateJobRequest, request: Request, user=Depends(require_auth)):
     try:
         job = scheduler_service.create_job(
             user_id=user["id"],
@@ -80,7 +80,7 @@ async def create_job(body: CreateJobRequest, request: Request, user=Depends(requ
 
 
 @router.get("/jobs/api/{api_id}")
-async def get_job_for_api(api_id: int, request: Request, user=Depends(require_auth)):
+def get_job_for_api(api_id: int, request: Request, user=Depends(require_auth)):
     """Return the schedule for a specific API (used by the clock-icon modal)."""
     job = scheduler_service.get_job_for_api(api_id, user["id"])
 
@@ -94,7 +94,7 @@ async def get_job_for_api(api_id: int, request: Request, user=Depends(require_au
 
 
 @router.get("/jobs/{job_id}")
-async def get_job(job_id: int, request: Request, user=Depends(require_auth)):
+def get_job(job_id: int, request: Request, user=Depends(require_auth)):
     job = scheduler_service.get_job(job_id, user["id"])
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -102,7 +102,7 @@ async def get_job(job_id: int, request: Request, user=Depends(require_auth)):
 
 
 @router.patch("/jobs/{job_id}")
-async def update_job(job_id: int, body: UpdateJobRequest, request: Request, user=Depends(require_auth)):
+def update_job(job_id: int, body: UpdateJobRequest, request: Request, user=Depends(require_auth)):
     try:
         job = scheduler_service.update_job(
             job_id, user["id"],
@@ -117,7 +117,7 @@ async def update_job(job_id: int, body: UpdateJobRequest, request: Request, user
 
 
 @router.post("/jobs/{job_id}/toggle")
-async def toggle_job(job_id: int, request: Request, user=Depends(require_auth)):
+def toggle_job(job_id: int, request: Request, user=Depends(require_auth)):
     job = scheduler_service.toggle_job(job_id, user["id"])
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -125,7 +125,7 @@ async def toggle_job(job_id: int, request: Request, user=Depends(require_auth)):
 
 
 @router.delete("/jobs/{job_id}")
-async def delete_job(job_id: int, request: Request, user=Depends(require_auth)):
+def delete_job(job_id: int, request: Request, user=Depends(require_auth)):
     deleted = scheduler_service.delete_job(job_id, user["id"])
     if not deleted:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -133,7 +133,7 @@ async def delete_job(job_id: int, request: Request, user=Depends(require_auth)):
 
 
 @router.get("/jobs/{job_id}/runs")
-async def get_run_history(
+def get_run_history(
     job_id: int,
     request: Request,
     user=Depends(require_auth),

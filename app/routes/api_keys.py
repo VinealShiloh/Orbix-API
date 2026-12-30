@@ -16,7 +16,7 @@ from app.core.templates import templates
 
 
 @router.get("/", response_class=HTMLResponse)
-async def api_keys_page(request: Request):
+def api_keys_page(request: Request):
     """Display API keys management page"""
     try:
         user = require_auth(request)
@@ -44,11 +44,27 @@ async def create_key(request: Request):
     except Exception:
         body = {}
 
-    name = body.get("name", "Unnamed Key")
-    expires_days = body.get("expires_days")  # None = never
+    def bad(message):
+        return JSONResponse({"error": message}, status_code=400)
 
-    if expires_days:
-        expires_days = int(expires_days)
+    if not isinstance(body, dict):
+        return bad("Send a JSON object.")
+
+    name = body.get("name") or ""
+    if not isinstance(name, str) or len(name) > 255:
+        return bad("The name must be text of at most 255 characters.")
+    name = name.strip() or "Unnamed Key"
+
+    expires_days = body.get("expires_days")  # None or blank = never
+    if expires_days in (None, ""):
+        expires_days = None
+    else:
+        try:
+            expires_days = int(expires_days)
+        except (TypeError, ValueError):
+            return bad("Expiry must be a number of days.")
+        if not 1 <= expires_days <= 3650:
+            return bad("Expiry must be between 1 and 3650 days.")
 
     result = APIKeyService.create_key(user["id"], name, expires_days)
 
@@ -62,7 +78,7 @@ async def create_key(request: Request):
 
 
 @router.post("/{key_id}/revoke")
-async def revoke_key(request: Request, key_id: int):
+def revoke_key(request: Request, key_id: int):
     """Revoke an API key"""
     try:
         user = require_auth(request)

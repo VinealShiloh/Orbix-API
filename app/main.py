@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.engine import close_all_engines, get_platform_engine
 from app.core.logging_config import setup_logging
-from app.routes import auth, dashboard, connections, generator, api_proxy, docs, api_keys, analytics, scheduler, admin, settings as settings_routes
+from app.routes import agents, auth, dashboard, connections, generator, api_proxy, docs, api_keys, analytics, mcp, scheduler, admin, settings as settings_routes
 from app.middleware.session import SessionMiddleware
 
 # Configure logging before anything emits a record, then wire up Sentry.
@@ -53,7 +53,8 @@ class CsrfMiddleware(BaseHTTPMiddleware):
     from urllib.parse import urlparse as _urlparse
 
     # Routes used by external clients — no CSRF check needed
-    _EXEMPT_PREFIXES = ("/api/", "/auth/token")
+    # (/mcp takes a bearer key, never the session cookie)
+    _EXEMPT_PREFIXES = ("/api/", "/auth/token", "/mcp")
     _GUARDED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
     async def dispatch(self, request: Request, call_next):
@@ -99,13 +100,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
         # HSTS — only on HTTPS; the reverse proxy in front handles TLS termination
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        # CSP: block inline scripts except trusted CDNs (Tailwind, Google Fonts, Material Icons)
+        # CSP: every script, style, font and image is served from here. Nothing is loaded from elsewhere.
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "img-src 'self' data: https://cdn.jsdelivr.net https://avatars.githubusercontent.com; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "font-src 'self'; "
+            "img-src 'self' data:; "
             "connect-src 'self'; "
             "frame-ancestors 'none';"
         )
@@ -129,6 +130,9 @@ async def _session_cleanup_loop():
                 ).rowcount
                 if rl_rows:
                     log.info(f"[Cleanup] Removed {rl_rows} stale rate limit rows")
+                conn.execute(
+                    text("DELETE FROM agent_activity WHERE created_at < NOW() - INTERVAL '90 days'")
+                )
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -303,6 +307,8 @@ app.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])
 app.include_router(connections.router, prefix="/connections", tags=["Connections"])
 app.include_router(generator.router, prefix="/generator", tags=["API Generator"])
 app.include_router(api_keys.router, prefix="/api-keys", tags=["API Keys"])
+app.include_router(agents.router, prefix="/agents", tags=["Agents"])
+app.include_router(mcp.router, tags=["Agents"])
 app.include_router(scheduler.router, tags=["Scheduler"])          # must be before api_proxy
 app.include_router(api_proxy.router, prefix="/api", tags=["Generated APIs"])
 app.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
@@ -312,7 +318,7 @@ app.include_router(settings_routes.router, prefix="/settings", tags=["Account Se
 
 
 @app.get("/", include_in_schema=False)
-async def root(request: Request):
+def root(request: Request):
     """Root endpoint — a signpost, not a page.
 
     Orbix is self-hosted and open source: whoever reaches this container
@@ -331,13 +337,13 @@ async def root(request: Request):
 
 
 @app.get("/favicon.ico", include_in_schema=False)
-async def favicon():
+def favicon():
     """Browsers auto-request /favicon.ico for every page — serve the brand SVG."""
     return RedirectResponse(url="/static/favicon.svg")
 
 
 @app.get("/health")
-async def health_check():
+def health_check():
     """
     Health check endpoint — used by Docker HEALTHCHECK, load balancers, PaaS hosts.
     Always returns 200 so the container is never killed by a DB blip.

@@ -9,9 +9,13 @@ Handles requests to generated APIs - routes CRUD operations to user databases
 import io
 import re
 import csv
+import json
+import math
 import time
 import base64
 import logging
+import ipaddress
+import anyio
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -20,9 +24,11 @@ log = logging.getLogger(__name__)
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
-from datetime import datetime, date
+from sqlalchemy.exc import DBAPIError
+from datetime import datetime, date, time as clock_time
 from decimal import Decimal
 from app.services.api_service import APIService
+from app.core.config import settings
 from app.core.engine import get_platform_engine, get_user_database_engine
 from app.drivers import get_sql_driver
 from app.middleware.rate_limit_headers import apply_rate_limit_headers
@@ -55,17 +61,43 @@ def _sanitize_params(params: dict) -> dict:
     }
 
 
-def _serialize_value(val):
-    """Convert non-JSON-serializable values."""
-    if val is None:
+def _loggable_params(request: Request):
+    """Query parameters as JSON for api_logs, or None. Postgres refuses NUL in JSONB."""
+    params = _sanitize_params(dict(request.query_params))
+    if not params:
         return None
-    if isinstance(val, (datetime, date)):
-        return val.isoformat()
+    return json.dumps({k.replace("\0", ""): v.replace("\0", "") for k, v in params.items()})
+
+
+def _loggable_ip(request: Request):
+    """
+    The client address, or None if it is not one. It can come from
+    X-Forwarded-For, so a caller can put anything there, and api_logs.ip_address
+    is INET.
+    """
+    try:
+        return str(ipaddress.ip_address(request.client.host))
+    except (AttributeError, ValueError):
+        return None
+
+
+def _serialize_value(val):
+    """Turn whatever a driver returns into something JSON can hold."""
+    if val is None or isinstance(val, (str, int)):
+        return val
     if isinstance(val, Decimal):
-        return float(val)
-    if isinstance(val, bytes):
-        return val.hex()
-    return val
+        val = float(val)
+    if isinstance(val, float):
+        return val if math.isfinite(val) else None   # JSON has no NaN or infinity
+    if isinstance(val, (datetime, date, clock_time)):
+        return val.isoformat()
+    if isinstance(val, (bytes, bytearray, memoryview)):
+        return bytes(val).hex()
+    if isinstance(val, (list, tuple)):
+        return [_serialize_value(v) for v in val]
+    if isinstance(val, dict):
+        return {k: _serialize_value(v) for k, v in val.items()}
+    return str(val)
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +107,7 @@ def _serialize_value(val):
 # Simple operators: key → SQL operator (col OP :param)
 # Sorted by key length DESC so longer suffixes match before shorter ones
 _SIMPLE_OPERATORS = {
-    "__ilike": "ILIKE",   # Postgres; falls back to LIKE on MySQL/SQL Server
+    "__ilike": "ILIKE",   # sent as LIKE where the database has no ILIKE
     "__like":  "LIKE",
     "__gte":   ">=",
     "__lte":   "<=",
@@ -83,6 +115,8 @@ _SIMPLE_OPERATORS = {
     "__lt":    "<",
     "__ne":    "!=",
 }
+
+_HAS_ILIKE = {"postgresql", "postgres", "supabase", "neon", "rds_postgres", "cloudsql_postgres", "clickhouse"}
 
 # Special operators requiring custom SQL generation — sorted by length DESC
 _SPECIAL_OPERATORS = sorted(
@@ -166,8 +200,7 @@ def _build_filter_fragment(q_func, col: str, op: str, raw_val: str, prefix: str,
         params = {f"{prefix}_a": parts[0], f"{prefix}_b": parts[1]}
         return f"{qcol} BETWEEN :{prefix}_a AND :{prefix}_b", params, None
 
-    # ── ILIKE downgrade for non-Postgres ─────────────────────────────────────
-    if op == "ILIKE" and db_type not in ("postgresql", "postgres"):
+    if op == "ILIKE" and db_type not in _HAS_ILIKE:
         op = "LIKE"   # MySQL/SQL Server LIKE is case-insensitive by default
 
     # ── Standard simple operator ─────────────────────────────────────────────
@@ -199,7 +232,7 @@ def _build_select_with_aliases(driver, allowed_columns, aliases):
     return ", ".join(parts)
 
 
-def _build_where(q_func, params: dict, db_type: str = "postgresql", allowed_columns=None):
+def _build_where(q_func, params: dict, db_type: str = "postgresql", allowed_columns=None, check_value=None):
     """
     Build WHERE clause and bind params from the remaining (non-reserved) query params.
 
@@ -207,6 +240,7 @@ def _build_where(q_func, params: dict, db_type: str = "postgresql", allowed_colu
         (where_sql: str, bind_params: dict, error: str | None)
 
     error is set if any filter is invalid; caller should return a 400.
+    check_value(column, value) returns the value to send, or raises ValueError.
     """
     clauses = []
     bind = {}
@@ -217,6 +251,14 @@ def _build_where(q_func, params: dict, db_type: str = "postgresql", allowed_colu
         # Validate filter column against allowed_columns if defined
         if allowed_columns and col not in allowed_columns:
             return "", {}, f"Filter on column '{col}' is not allowed"
+
+        if check_value and op not in ("__isnull", "__isnotnull", "LIKE", "ILIKE"):
+            many = op in ("__in", "__notin", "__between")
+            parts = [v.strip() for v in val.split(",")] if many else [val]
+            try:
+                val = ",".join(check_value(col, v) if v or not many else v for v in parts)
+            except ValueError:
+                return "", {}, BAD_VALUE
 
         fragment, frag_params, err = _build_filter_fragment(q_func, col, op, val, f"f{i}", db_type)
         if err:
@@ -229,9 +271,26 @@ def _build_where(q_func, params: dict, db_type: str = "postgresql", allowed_colu
     return where_sql, bind, None
 
 
-def _row_to_dict(row, columns):
+def _row_to_dict(row, columns, decoders=None):
     """Convert a database row to a dictionary."""
-    return {col: _serialize_value(row[i]) for i, col in enumerate(columns)}
+    decoders = decoders or {}
+    return {
+        col: _serialize_value(decoders[i](row[i]) if i in decoders else row[i])
+        for i, col in enumerate(columns)
+    }
+
+
+def _as_json(value):
+    """Nested values as JSON text, for formats with nowhere to nest them."""
+    return json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+
+
+def _parquet_column(values: list):
+    try:
+        return pa.array(values)
+    except (pa.ArrowInvalid, pa.ArrowTypeError):
+        # Mixed types, such as a ClickHouse tuple. Parquet columns have one type.
+        return pa.array([None if v is None else str(_as_json(v)) for v in values])
 
 
 def _rows_to_parquet(rows: list[dict], columns: list[str]) -> bytes:
@@ -257,7 +316,7 @@ def _rows_to_parquet(rows: list[dict], columns: list[str]) -> bytes:
         else:
             for i in range(0, len(rows), CHUNK):
                 batch = rows[i : i + CHUNK]
-                col_data = {col: [r.get(col) for r in batch] for col in columns}
+                col_data = {col: _parquet_column([r.get(col) for r in batch]) for col in columns}
                 table = pa.table(col_data)
                 if writer is None:
                     writer = pq.ParquetWriter(buf, table.schema, compression="snappy")
@@ -277,7 +336,7 @@ def _rows_to_csv(rows: list[dict], columns: list[str]) -> bytes:
     writer.writeheader()
     for row in rows:
         writer.writerow({
-            col: ("" if row.get(col) is None else str(row.get(col)))
+            col: ("" if row.get(col) is None else str(_as_json(row.get(col))))
             for col in columns
         })
     return buf.getvalue().encode("utf-8")
@@ -312,7 +371,7 @@ def _resolve_api(path: str):
         parent_path = f"/api/{parts[0]}"
         api = APIService.get_api_by_base_path(parent_path)
         if api:
-            return api, parts[1]
+            return api, parts[1] or None   # a trailing slash is not a blank id
 
     return None, None
 
@@ -380,7 +439,7 @@ def _log_request(
                          request_body, error_message, response_size_bytes, api_key_id,
                          timestamp)
                     VALUES
-                        (:user_id, :api_id, :method, :path, :query_params, :status_code,
+                        (:user_id, :api_id, :method, :path, CAST(:query_params AS JSONB), :status_code,
                          :response_time_ms, :ip_address, :user_agent,
                          :request_body, :error_message, :response_size_bytes, :api_key_id,
                          NOW())
@@ -390,10 +449,10 @@ def _log_request(
                     "api_id": api.get("id") if api else None,
                     "method": method,
                     "path": str(request.url.path),
-                    "query_params": str(_sanitize_params(dict(request.query_params))) if request.query_params else None,
+                    "query_params": _loggable_params(request),
                     "status_code": status_code,
                     "response_time_ms": elapsed_ms,
-                    "ip_address": request.client.host if request.client else None,
+                    "ip_address": _loggable_ip(request),
                     "user_agent": request.headers.get("user-agent"),
                     "request_body": None,  # Never log request bodies — PII/credential risk
                     "error_message": error_message,
@@ -401,8 +460,9 @@ def _log_request(
                     "api_key_id": api_key_id,
                 },
             )
-    except Exception:
-        pass
+    except Exception as e:
+        # Type only: the message carries the parameters, which are the user's data.
+        log.warning("api_logs insert failed: %s", type(e).__name__)
 
 
 def _check_auth(request: Request, api: dict):
@@ -501,12 +561,21 @@ def _check_auth(request: Request, api: dict):
 # GET  /api/{path}
 # ---------------------------------------------------------------------------
 
+# Reading someone's database can take as long as the query timeout. API calls get
+# their own threads, so that however many are slow, the pages still answer.
+_API_THREADS = anyio.CapacityLimiter(40)
+
+
+async def run_api_call(fn, *args):
+    return await anyio.to_thread.run_sync(fn, *args, limiter=_API_THREADS)
+
+
 @router.get("/{path:path}")
 async def proxy_get(request: Request, path: str):
     """Handle GET requests — read data from user tables."""
     t0 = time.time()
     try:
-        return await _proxy_get_impl(request, path, t0)
+        return await run_api_call(_proxy_get_impl, request, path, t0)
     except Exception as e:
         # Outer safety net — anything that escapes _proxy_get_impl (resolve,
         # auth, cache-lookup, anything pre-`try`) bubbled
@@ -523,7 +592,7 @@ async def proxy_get(request: Request, path: str):
         )
 
 
-async def _proxy_get_impl(request: Request, path: str, t0: float):
+def _proxy_get_impl(request: Request, path: str, t0: float):
     """Inner implementation — wrapped by proxy_get for top-level error catching."""
     api, record_id = _resolve_api(path)
     key_id = None
@@ -542,334 +611,269 @@ async def _proxy_get_impl(request: Request, path: str, t0: float):
         _log_request(request, api, "GET", auth_err.status_code, t0, error_message="Authentication failed")
         return auth_err
 
-    # ── Snapshot cache check (list requests only, no column filters) ──────────
-    if record_id is None:
-        _cache_params = set(request.query_params.keys()) - _RESERVED_PARAMS
-        if not _cache_params:
-            try:
-                from app.core.redis_client import get_snapshot, get_snapshot_meta
-                cached_rows = get_snapshot(api["id"])
-                if cached_rows is not None:
-                    qparams    = dict(request.query_params)
-                    fmt_cache  = qparams.get("format", api.get("default_format", "json")).lower()
+    return serve_get(request, api, record_id, key_id, t0)
 
-                    fields_raw = qparams.get("fields") or qparams.get("columns")
-                    order_raw  = qparams.get("order_by") or qparams.get("sort")
-                    try:
-                        raw_page     = qparams.get("page")
-                        raw_per_page = qparams.get("per_page")
-                        raw_limit    = qparams.get("limit")
-                        raw_offset   = qparams.get("offset")
-                        MAX_PS = 1000
-                        if raw_page:
-                            page     = max(1, int(raw_page))
-                            per_page = min(int(raw_per_page) if raw_per_page else 100, MAX_PS)
-                            c_limit  = per_page
-                            c_offset = (page - 1) * per_page
-                        else:
-                            c_limit  = min(int(raw_limit)  if raw_limit  else 100, MAX_PS)
-                            c_offset = max(int(raw_offset) if raw_offset else 0,   0)
-                            per_page = c_limit
-                            page     = (c_offset // c_limit) + 1 if c_limit else 1
-                    except (ValueError, ZeroDivisionError):
-                        c_limit, c_offset, per_page, page = 100, 0, 100, 1
 
-                    # Apply column restriction from 'fields' param
-                    allowed_cols = api.get("allowed_columns")
-                    if fields_raw:
-                        req_cols = [f.strip() for f in fields_raw.split(",") if f.strip()]
-                        if allowed_cols:
-                            req_cols = [c for c in req_cols if c in allowed_cols]
-                        if req_cols:
-                            cached_rows = [{c: r.get(c) for c in req_cols} for r in cached_rows]
+BAD_VALUE = "A value in the request does not fit its column's type"
 
-                    # Apply sort
-                    if order_raw:
-                        reverse = order_raw.startswith("-")
-                        sort_col = order_raw.lstrip("-")
-                        if sort_col and all(r.get(sort_col) is not None for r in cached_rows[:1]):
-                            cached_rows = sorted(cached_rows, key=lambda r: r.get(sort_col, ""), reverse=reverse)
 
-                    total_cached = len(cached_rows)
-                    page_rows    = cached_rows[c_offset: c_offset + c_limit]
-                    columns      = list(page_rows[0].keys()) if page_rows else (
-                        list(cached_rows[0].keys()) if cached_rows else []
-                    )
+class _BadRequest(Exception):
+    """The request itself is wrong. The message goes to the caller."""
 
-                    snap_meta = get_snapshot_meta(api["id"])
-                    cache_headers = {
-                        "X-Cache": "HIT",
-                        "X-Cache-Refreshed-At": (snap_meta or {}).get("refreshed_at", ""),
-                    }
 
-                    if fmt_cache == "parquet":
-                        body = _rows_to_parquet(page_rows, columns)
-                        resp = Response(
-                            content=body,
-                            media_type="application/octet-stream",
-                            headers={**cache_headers,
-                                     "Content-Disposition": f'attachment; filename="{_sanitize_filename(api["api_name"])}.parquet"'},
-                        )
-                    elif fmt_cache == "csv":
-                        body = _rows_to_csv(page_rows, columns)
-                        resp = Response(
-                            content=body,
-                            media_type="text/csv; charset=utf-8",
-                            headers={**cache_headers,
-                                     "Content-Disposition": f'attachment; filename="{_sanitize_filename(api["api_name"])}.csv"'},
-                        )
-                    else:
-                        resp = JSONResponse({
-                            "data":        page_rows,
-                            "count":       len(page_rows),
-                            "total":       total_cached,
-                            "page":        page,
-                            "per_page":    per_page,
-                            "total_pages": max(1, (total_cached + per_page - 1) // per_page) if per_page else 1,
-                        }, headers=cache_headers)
+def _parse_list_params(params: dict, api: dict) -> dict:
+    """
+    Take paging, sorting, field and format options out of `params`, leaving only
+    column filters. Raises _BadRequest.
+    """
+    MAX_PAGE_SIZE = 1000
+    MAX_PAGE = 1_000_000  # guards against massive offsets via page=huge
 
-                    _apply_deprecation_headers(resp, api)
-                    apply_rate_limit_headers(request, resp)
-                    _log_request(request, api, "GET", 200, t0,
-                                 response_size=len(resp.body) if hasattr(resp, "body") else None,
-                                 api_key_id=key_id)
-                    return resp
-            except Exception as _cache_err:
-                log.warning(f"[Cache] Error for api_id={api['id']}: {_cache_err} — falling back to live query")
-
+    raw_page     = params.pop("page", None)
+    raw_per_page = params.pop("per_page", None)
+    raw_limit    = params.pop("limit", None)
+    raw_offset   = params.pop("offset", None)
     try:
-        engine  = _get_engine(api)
-        driver  = get_sql_driver(api.get("db_type", "postgresql"))
-        db_type = api.get("db_type", "postgresql")
-        q       = driver.quote
-        fq_table    = driver.qualified_table(api["schema_name"], api["table_name"])
-        select_cols = _build_select_with_aliases(
-            driver, api.get("allowed_columns"), api.get("column_aliases")
-        )
+        if raw_page is not None:
+            page = int(raw_page)
+            if page < 1:
+                raise _BadRequest(f"'page' must be a positive integer (got: {raw_page})")
+            page = min(page, MAX_PAGE)
+            limit = int(raw_per_page) if raw_per_page is not None else 100
+            if limit < 1:
+                raise _BadRequest("'per_page' must be a positive integer")
+            limit  = min(limit, MAX_PAGE_SIZE)
+            offset = (page - 1) * limit
+        else:
+            limit  = int(raw_limit)  if raw_limit  is not None else 100
+            offset = int(raw_offset) if raw_offset is not None else 0
+            if limit < 1:
+                raise _BadRequest("'limit' must be a positive integer")
+            if offset < 0:
+                raise _BadRequest("'offset' must be non-negative")
+            limit = min(limit, MAX_PAGE_SIZE)
+            page  = (offset // limit) + 1   # logical page, for meta
+    except ValueError as exc:
+        raise _BadRequest(f"Invalid pagination parameter: {exc}")
 
-        params = dict(request.query_params)
+    # Accept both roadmap-spec names and original names (aliases)
+    order_by = params.pop("order_by", None) or params.pop("sort", None)
+    fields   = params.pop("fields", None)   or params.pop("columns", None)
+    fmt      = params.pop("format", api.get("default_format", "json")).lower()
+    allowed  = api.get("allowed_columns")
 
+    # Hardened (security): must be a safe identifier AND must be in the API's
+    # allowed_columns when one is configured. Without these checks,
+    # `?order_by=password_hash` could let an attacker order rows by a hidden
+    # column and infer values via blind enumeration.
+    descending = False
+    if order_by:
+        descending = order_by.startswith("-")
+        order_by = order_by[1:] if descending else order_by
+        if not _is_safe_identifier(order_by):
+            raise _BadRequest(f"Invalid order_by column name: '{order_by}'")
+        if allowed and order_by not in allowed:
+            raise _BadRequest(f"Sort column '{order_by}' is not allowed for this API")
+
+    columns = allowed
+    if fields:
+        requested = [f.strip() for f in fields.split(",") if f.strip()]
+        if allowed:
+            requested = [c for c in requested if c in allowed]
+        bad = [c for c in requested if not _is_safe_identifier(c)]
+        if bad:
+            raise _BadRequest(f"Invalid field name(s): {bad}")
+        columns = requested or allowed
+
+    return {"page": page, "limit": limit, "offset": offset, "order_by": order_by,
+            "descending": descending, "columns": columns, "format": fmt}
+
+
+def _read_snapshot(api: dict, opts: dict):
+    """
+    (rows, columns, total, headers) from the scheduled snapshot, or None to read
+    live. The caller has checked there is no filter or sort: only the database
+    knows its own collation and where it puts nulls.
+    """
+    from app.core.redis_client import get_snapshot, get_snapshot_meta
+    cached = get_snapshot(api["id"])
+    if cached is None:
+        return None
+    source = opts["columns"] or (list(cached[0]) if cached else None)
+    if not source or (cached and not set(source) <= set(cached[0])):
+        return None
+    aliases = (api.get("column_aliases") or {}) if opts["columns"] else {}
+    names = {c: aliases.get(c) or c for c in source}
+    window = cached[opts["offset"]: opts["offset"] + opts["limit"]]
+    return (
+        [{names[c]: r.get(c) for c in source} for r in window],
+        list(names.values()),
+        len(cached),
+        {"X-Cache": "HIT",
+         "X-Cache-Refreshed-At": (get_snapshot_meta(api["id"]) or {}).get("refreshed_at", "")},
+    )
+
+
+def _blame_request(exc: DBAPIError, engine, fq_table: str, columns: set, has_values: bool):
+    """
+    Why the request caused this database error, or None if it did not.
+
+    Drivers disagree on error codes, so ask the table: if it can still be read,
+    it is the columns or values we were sent that are wrong.
+    """
+    try:
         with engine.connect() as conn:
+            known = set(conn.execute(text(f"SELECT * FROM {fq_table} WHERE 1=0")).keys())
+    except Exception:
+        return None
+    unknown = sorted(columns - known)
+    if unknown:
+        return f"Unknown column: {', '.join(unknown)}"
+    if has_values and not exc.connection_invalidated:
+        return BAD_VALUE
+    return None
 
-            # ── Single record by ID ──────────────────────────────────────────
-            if record_id is not None:
-                pk_cols = driver.get_primary_key(engine, api["schema_name"], api["table_name"])
-                if not pk_cols:
-                    _log_request(request, api, "GET", 400, t0, error_message="No primary key", api_key_id=key_id)
-                    return JSONResponse({"error": "Table has no primary key"}, status_code=400)
 
-                pk_col = pk_cols[0]
+def serve_get(request: Request, api: dict, record_id, key_id, t0: float):
+    """
+    Read from a resolved API. The caller has ALREADY authorised the request:
+    _check_auth for REST, the agent key's database list for /mcp.
+    """
+    def fail(status: int, error: str, detail: str = None):
+        _log_request(request, api, "GET", status, t0, error_message=detail or error, api_key_id=key_id)
+        return JSONResponse({"error": error}, status_code=status)
+
+    def finish(resp):
+        _apply_deprecation_headers(resp, api)
+        apply_rate_limit_headers(request, resp)
+        _log_request(request, api, "GET", 200, t0, response_size=len(resp.body), api_key_id=key_id)
+        return resp
+
+    query_started = None
+    used_columns, has_values = set(), record_id is not None
+    try:
+        db_type  = api.get("db_type", "postgresql")
+        driver   = get_sql_driver(db_type)
+        q        = driver.quote
+        fq_table = driver.qualified_table(api["schema_name"], api["table_name"])
+
+        # ── Single record by ID ──────────────────────────────────────────────
+        if record_id is not None:
+            select_cols = _build_select_with_aliases(
+                driver, api.get("allowed_columns"), api.get("column_aliases")
+            )
+            engine  = _get_engine(api)
+            pk_cols = driver.get_primary_key(engine, api["schema_name"], api["table_name"])
+            if not pk_cols:
+                return fail(400, "Table has no primary key")
+            check_value = driver.value_checker(engine, api["schema_name"], api["table_name"])
+            if check_value:
+                try:
+                    record_id = check_value(pk_cols[0], record_id)
+                except ValueError:
+                    raise _BadRequest(BAD_VALUE)
+            with engine.connect() as conn:
+                query_started = time.monotonic()
                 result  = conn.execute(
-                    text(f"SELECT {select_cols} FROM {fq_table} WHERE {q(pk_col)} = :pk_val"),
+                    text(f"SELECT {select_cols} FROM {fq_table} WHERE {q(pk_cols[0])} = :pk_val"),
                     {"pk_val": record_id}
                 )
                 columns = list(result.keys())
+                decoders = driver.decoders(result)
                 row = result.fetchone()
+            if not row:
+                return fail(404, "Record not found")
+            return finish(JSONResponse(_row_to_dict(row, columns, decoders)))
 
-                if not row:
-                    _log_request(request, api, "GET", 404, t0, error_message="Record not found", api_key_id=key_id)
-                    return JSONResponse({"error": "Record not found"}, status_code=404)
+        # ── List with filtering, sorting, pagination ─────────────────────────
+        filters = dict(request.query_params)
+        opts = _parse_list_params(filters, api)
+        limit, offset, order_by = opts["limit"], opts["offset"], opts["order_by"]
 
-                resp = JSONResponse(_row_to_dict(row, columns))
-                _apply_deprecation_headers(resp, api)
-                apply_rate_limit_headers(request, resp)
-                _log_request(request, api, "GET", 200, t0, response_size=len(resp.body), api_key_id=key_id)
-                return resp
-
-            # ── List with filtering, sorting, pagination ─────────────────────
-
-            # -- Pagination params -------------------------------------------
+        found = None
+        if not filters and not order_by:
             try:
-                raw_page     = params.pop("page", None)
-                raw_per_page = params.pop("per_page", None)
-                raw_limit    = params.pop("limit", None)
-                raw_offset   = params.pop("offset", None)
+                found = _read_snapshot(api, opts)
+            except Exception as e:
+                log.warning(f"[Cache] Error for api_id={api['id']}: {e} — falling back to live query")
 
-                MAX_PAGE_SIZE = 1000
-                MAX_PAGE = 1_000_000  # guards against massive offsets via page=huge
-
-                if raw_page is not None:
-                    page = int(raw_page)
-                    if page < 1:
-                        return JSONResponse(
-                            {"error": "'page' must be a positive integer (got: {})".format(raw_page)},
-                            status_code=400
-                        )
-                    if page > MAX_PAGE:
-                        page = MAX_PAGE
-                    per_page = int(raw_per_page) if raw_per_page is not None else 100
-                    if per_page < 1:
-                        return JSONResponse({"error": "'per_page' must be a positive integer"}, status_code=400)
-                    if per_page > MAX_PAGE_SIZE:
-                        per_page = MAX_PAGE_SIZE
-                    limit  = per_page
-                    offset = (page - 1) * per_page
-                else:
-                    page     = 1
-                    limit    = int(raw_limit)  if raw_limit  is not None else 100
-                    offset   = int(raw_offset) if raw_offset is not None else 0
-                    if limit < 1:
-                        return JSONResponse({"error": "'limit' must be a positive integer"}, status_code=400)
-                    if offset < 0:
-                        return JSONResponse({"error": "'offset' must be non-negative"}, status_code=400)
-                    if limit > MAX_PAGE_SIZE:
-                        limit = MAX_PAGE_SIZE
-                    per_page = limit
-                    # Compute logical page for meta (best-effort)
-                    if limit > 0:
-                        page = (offset // limit) + 1
-
-            except ValueError as exc:
-                return JSONResponse(
-                    {"error": f"Invalid pagination parameter: {exc}"},
-                    status_code=400
-                )
-
-            # -- Other reserved params ----------------------------------------
-            # Accept both roadmap-spec names and original names (aliases)
-            order_by = params.pop("order_by", None) or params.pop("sort", None)
-            fields   = params.pop("fields", None)   or params.pop("columns", None)
-            fmt      = params.pop("format", api.get("default_format", "json")).lower()
-
-            # -- Validate order_by identifier ---------------------------------
-            if order_by:
-                _ob_col = order_by.lstrip("-")
-                if not _is_safe_identifier(_ob_col):
-                    return JSONResponse(
-                        {"error": f"Invalid order_by column name: '{_ob_col}'"},
-                        status_code=400
-                    )
-                allowed = api.get("allowed_columns")
-                if allowed and _ob_col not in allowed:
-                    return JSONResponse(
-                        {"error": f"Sort column '{_ob_col}' is not allowed for this API"},
-                        status_code=400
-                    )
-
-            # -- Column selection override ------------------------------------
-            list_select = select_cols
-            if fields:
-                allowed   = api.get("allowed_columns")
-                requested = [f.strip() for f in fields.split(",") if f.strip()]
-                if allowed:
-                    requested = [c for c in requested if c in allowed]
-                # Validate each requested field name
-                bad = [c for c in requested if not _is_safe_identifier(c)]
-                if bad:
-                    return JSONResponse({"error": f"Invalid field name(s): {bad}"}, status_code=400)
-                if requested:
-                    # Aliases still apply to user-requested subsets.
-                    list_select = _build_select_with_aliases(
-                        driver, requested, api.get("column_aliases")
-                    )
-
-            # -- WHERE clause -------------------------------------------------
-            where_sql, filter_params, where_err = _build_where(
-                q, params, db_type, allowed_columns=api.get("allowed_columns")
+        if found:
+            rows, columns, total_rows, headers = found
+        else:
+            headers = {}
+            engine = _get_engine(api)
+            where_sql, bind, where_err = _build_where(
+                q, filters, db_type, allowed_columns=api.get("allowed_columns"),
+                check_value=driver.value_checker(engine, api["schema_name"], api["table_name"]) if filters else None,
             )
             if where_err:
-                return JSONResponse({"error": where_err}, status_code=400)
+                raise _BadRequest(where_err)
 
-            # -- ORDER BY -----------------------------------------------------
-            # Hardened (security): must be a safe identifier AND must be in
-            # the API's allowed_columns when one is configured. Without these
-            # checks, `?order_by=password_hash` could let an attacker order
-            # rows by a hidden column and infer values via blind enumeration.
-            order_sql = ""
+            used_columns = {_parse_filter_param(k)[0] for k in filters} | set(opts["columns"] or [])
             if order_by:
-                direction = "ASC"
-                if order_by.startswith("-"):
-                    order_by  = order_by[1:]
-                    direction = "DESC"
-                if not _is_safe_identifier(order_by):
-                    return JSONResponse(
-                        {"error": f"Invalid order_by column: {order_by!r}"},
-                        status_code=400,
-                    )
-                _allowed = api.get("allowed_columns")
-                if _allowed and order_by not in _allowed:
-                    return JSONResponse(
-                        {"error": f"Sort column '{order_by}' is not allowed for this API"},
-                        status_code=400,
-                    )
-                order_sql = f" ORDER BY {q(order_by)} {direction}"
+                used_columns.add(order_by)
+            has_values = bool(bind or offset)
 
-            # -- Total count --------------------------------------------------
-            count_result = conn.execute(
-                text(f"SELECT COUNT(*) FROM {fq_table}{where_sql}"),
-                filter_params
+            data_query = (
+                f"SELECT {_build_select_with_aliases(driver, opts['columns'], api.get('column_aliases'))} "
+                f"FROM {fq_table}{where_sql}"
             )
-            total_rows = count_result.scalar() or 0
-
-            # -- Data query ---------------------------------------------------
-            data_query = f"SELECT {list_select} FROM {fq_table}{where_sql}{order_sql}"
-
-            if driver.needs_order_for_pagination() and not order_sql:
+            if order_by:
+                data_query += f" ORDER BY {q(order_by)} {'DESC' if opts['descending'] else 'ASC'}"
+            elif driver.needs_order_for_pagination():
                 data_query += " ORDER BY (SELECT NULL)"
-
             data_query += " " + driver.build_pagination(limit, offset)
-            bind = {**filter_params, "limit": limit, "offset": offset}
 
-            result  = conn.execute(text(data_query), bind)
-            columns = list(result.keys())
-            rows    = [_row_to_dict(row, columns) for row in result.fetchall()]
+            with engine.connect() as conn:
+                query_started = time.monotonic()
+                total_rows = conn.execute(
+                    text(f"SELECT COUNT(*) FROM {fq_table}{where_sql}"), bind
+                ).scalar() or 0
+                query_started = time.monotonic()
+                result  = conn.execute(text(data_query), {**bind, "limit": limit, "offset": offset})
+                columns = list(result.keys())
+                decoders = driver.decoders(result)
+                rows    = [_row_to_dict(row, columns, decoders) for row in result.fetchall()]
 
-            has_more = (offset + len(rows)) < total_rows
-            meta = {
+        headers["X-Total-Count"] = str(total_rows)
+        safe_filename = _sanitize_filename(api["table_name"])
+
+        if opts["format"] == "parquet":
+            return finish(Response(
+                content=_rows_to_parquet(rows, columns),
+                media_type="application/octet-stream",
+                headers={**headers, "Content-Disposition": f'attachment; filename="{safe_filename}.parquet"'},
+            ))
+        if opts["format"] == "csv":
+            return finish(Response(
+                content=_rows_to_csv(rows, columns),
+                media_type="text/csv; charset=utf-8",
+                headers={**headers, "Content-Disposition": f'attachment; filename="{safe_filename}.csv"'},
+            ))
+        return finish(JSONResponse({
+            "data": rows,
+            "meta": {
                 "total":    total_rows,
-                "page":     page,
-                "per_page": per_page,
+                "page":     opts["page"],
+                "per_page": limit,
                 "offset":   offset,
                 "returned": len(rows),
-                "has_more": has_more,
-            }
-            safe_filename = _sanitize_filename(api["table_name"])
+                "has_more": (offset + len(rows)) < total_rows,
+            },
+        }, headers=headers))
 
-            # ── Parquet ──────────────────────────────────────────────────────
-            if fmt == "parquet":
-                parquet_bytes = _rows_to_parquet(rows, columns)
-                resp = Response(
-                    content=parquet_bytes,
-                    media_type="application/octet-stream",
-                    headers={
-                        "Content-Disposition": f'attachment; filename="{safe_filename}.parquet"',
-                        "X-Total-Count": str(total_rows),
-                    },
-                )
-                _apply_deprecation_headers(resp, api)
-                apply_rate_limit_headers(request, resp)
-                _log_request(request, api, "GET", 200, t0, response_size=len(parquet_bytes), api_key_id=key_id)
-                return resp
-
-            # ── CSV ───────────────────────────────────────────────────────────
-            if fmt == "csv":
-                csv_bytes = _rows_to_csv(rows, columns)
-                resp = Response(
-                    content=csv_bytes,
-                    media_type="text/csv; charset=utf-8",
-                    headers={
-                        "Content-Disposition": f'attachment; filename="{safe_filename}.csv"',
-                        "X-Total-Count": str(total_rows),
-                    },
-                )
-                _apply_deprecation_headers(resp, api)
-                apply_rate_limit_headers(request, resp)
-                _log_request(request, api, "GET", 200, t0, response_size=len(csv_bytes), api_key_id=key_id)
-                return resp
-
-            # ── JSON (default) ────────────────────────────────────────────────
-            resp = JSONResponse(
-                {"data": rows, "meta": meta},
-                headers={"X-Total-Count": str(total_rows)},
-            )
-            _apply_deprecation_headers(resp, api)
-            apply_rate_limit_headers(request, resp)
-            _log_request(request, api, "GET", 200, t0, response_size=len(resp.body), api_key_id=key_id)
-            return resp
-
+    except _BadRequest as e:
+        return fail(400, str(e))
     except Exception as e:
-        _log_request(request, api, "GET", 500, t0, error_message=str(e), api_key_id=key_id)
-        return JSONResponse({"error": "An internal error occurred"}, status_code=500)
+        if query_started is not None and isinstance(e, DBAPIError):
+            limit_s = settings.query_timeout_seconds
+            # Every database words its timeout differently; the clock does not.
+            if limit_s and time.monotonic() - query_started >= limit_s * 0.95:
+                return fail(504, f"The database took longer than {limit_s} seconds", detail=str(e))
+            reason = _blame_request(e, engine, fq_table, used_columns, has_values)
+            if reason:
+                return fail(400, reason)
+        return fail(500, "An internal error occurred", detail=str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -885,7 +889,7 @@ async def _proxy_get_impl(request: Request, path: str, t0: float):
 @router.put("/{path:path}")
 @router.patch("/{path:path}")
 @router.delete("/{path:path}")
-async def proxy_write_blocked(request: Request, path: str):
+def proxy_write_blocked(request: Request, path: str):
     """Reject every write verb. OrbixAPI never mutates a user's database."""
     t0 = time.time()
     method = request.method

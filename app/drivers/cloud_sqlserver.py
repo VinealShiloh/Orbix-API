@@ -4,11 +4,11 @@
 """
 OrbixAPI — Cloud SQL Server drivers
 
-Azure SQL requires encrypted connections.  We use pyodbc (ODBC Driver 18)
-instead of pymssql because pyodbc exposes Encrypt=yes cleanly in the URL.
-
-If ODBC Driver 18 is not installed the driver falls back to pymssql with
-the conn_properties workaround so it still works on stock Docker images.
+Azure SQL requires encrypted connections. We use pyodbc (ODBC Driver 18) where
+it is installed, because it can insist on encryption and check the certificate.
+Our images do not have it, so there pymssql is used: the login is encrypted, and
+the rest because Azure's servers insist on it. pymssql 2.3.13 accepts
+encryption=require but does not enforce it.
 """
 
 from urllib.parse import quote_plus
@@ -34,10 +34,9 @@ class AzureSQLDriver(SQLServerDriver):
                 f"?driver={driver}&Encrypt=yes&TrustServerCertificate=no"
             )
         except ImportError:
-            # Fallback: pymssql — Encrypt via conn_properties is honoured by FreeTDS 1.x+
             return (
                 f"mssql+pymssql://{u}:{p}@{host}:{port}/{database}"
-                f"?conn_properties=Encrypt%3Dyes%3B"
+                "?encryption=require"
             )
 
     def test_connection(self, host, port, database, username, password):

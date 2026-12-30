@@ -7,7 +7,7 @@ Business logic for API key generation, validation, and management
 """
 
 from sqlalchemy import text
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 from app.core.engine import get_platform_engine, user_scoped_transaction
 from app.core.security import generate_api_key, hash_api_key, verify_api_key_hash
@@ -35,7 +35,7 @@ class APIKeyService:
 
         expires_at = None
         if expires_days:
-            expires_at = datetime.utcnow() + timedelta(days=expires_days)
+            expires_at = datetime.now(timezone.utc) + timedelta(days=expires_days)
 
         with user_scoped_transaction(user_id) as conn:
             result = conn.execute(
@@ -141,7 +141,7 @@ class APIKeyService:
                 return None
 
             # Check expiration
-            if row[3] and row[3] < datetime.utcnow():
+            if row[3] and row[3] < datetime.now(timezone.utc):
                 return None
 
             # Update usage stats

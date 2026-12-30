@@ -28,7 +28,7 @@ log = logging.getLogger("orbixapi")
 
 @router.get("/", response_class=HTMLResponse)
 @router.get("", response_class=HTMLResponse)
-async def generator_page(request: Request):
+def generator_page(request: Request):
     """Display API generator page with existing APIs and table browser"""
     try:
         user = require_auth(request)
@@ -77,7 +77,7 @@ async def generator_page(request: Request):
 
 
 @router.get("/schemas/{connection_id}")
-async def get_schemas(request: Request, connection_id: int):
+def get_schemas(request: Request, connection_id: int):
     """Get schemas for a connection (AJAX)"""
     try:
         user = require_auth(request)
@@ -103,7 +103,7 @@ async def get_schemas(request: Request, connection_id: int):
 
 
 @router.get("/tables/{connection_id}/{schema}")
-async def get_tables(request: Request, connection_id: int, schema: str):
+def get_tables(request: Request, connection_id: int, schema: str):
     """Get tables for a schema (AJAX)"""
     try:
         user = require_auth(request)
@@ -129,7 +129,7 @@ async def get_tables(request: Request, connection_id: int, schema: str):
 
 
 @router.get("/metadata/{connection_id}/{schema}/{table}")
-async def get_table_metadata(
+def get_table_metadata(
     request: Request,
     connection_id: int,
     schema: str,
@@ -185,7 +185,7 @@ async def get_table_metadata(
 
 
 @router.post("/create")
-async def create_api(
+def create_api(
     request: Request,
     connection_id: int = Form(...),
     schema_name: str = Form(...),
@@ -355,7 +355,7 @@ async def create_api(
 
 
 @router.get("/success", response_class=HTMLResponse)
-async def success_page(request: Request):
+def success_page(request: Request):
     """Display API generation success page"""
     try:
         user = require_auth(request)
@@ -391,7 +391,7 @@ async def success_page(request: Request):
 
 
 @router.post("/{api_id}/toggle")
-async def toggle_api(request: Request, api_id: int):
+def toggle_api(request: Request, api_id: int):
     """Toggle an API's active/inactive status"""
     try:
         user = require_auth(request)
@@ -421,7 +421,7 @@ async def toggle_api(request: Request, api_id: int):
 
 
 @router.post("/{api_id}/toggle-deprecated")
-async def toggle_deprecated(request: Request, api_id: int):
+def toggle_deprecated(request: Request, api_id: int):
     """Toggle an API's deprecated flag (AJAX — returns JSON)"""
     try:
         user = require_auth(request)
@@ -438,7 +438,7 @@ async def toggle_deprecated(request: Request, api_id: int):
 
 
 @router.post("/{api_id}/toggle-read-only")
-async def toggle_read_only(request: Request, api_id: int):
+def toggle_read_only(request: Request, api_id: int):
     """Toggle an API's read-only flag (AJAX — returns JSON)"""
     try:
         user = require_auth(request)
@@ -458,7 +458,7 @@ async def toggle_read_only(request: Request, api_id: int):
 
 
 @router.post("/{api_id}/delete")
-async def delete_api(request: Request, api_id: int):
+def delete_api(request: Request, api_id: int):
     """Delete a generated API"""
     try:
         user = require_auth(request)
@@ -496,7 +496,7 @@ async def delete_api(request: Request, api_id: int):
 
 
 @router.get("/{api_id}/openapi.json")
-async def export_openapi(request: Request, api_id: int):
+def export_openapi(request: Request, api_id: int):
     """
     Download an OpenAPI 3.0 spec JSON file for a generated API.
     Includes column types (from table_metadata_cache), all filter params,

@@ -31,10 +31,13 @@ one. Everything else is `.env.example` byte for byte.
 """
 from __future__ import annotations
 
+import html
+import json
 import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -526,6 +529,224 @@ def check_write_is_refused() -> None:
     _ok("every write verb is refused with 405 and the data is untouched")
 
 
+def check_agent_access(session: requests.Session, unticked_id: int) -> None:
+    """
+    An agent key goes from nothing to rows on the ticked database, and can
+    reach nothing else: not the other database, not the API already published
+    from it, not REST, and not anything at all once it is revoked.
+    """
+    demo_id = int(_psql("SELECT id FROM user_database_connections WHERE is_demo = true;"))
+    r = session.post(f"{BASE}/agents/create", timeout=30,
+                     data={"name": "verify agent", "connection_ids": demo_id, "expires_days": 30})
+    m = re.search(r"orbix_agent_[A-Za-z0-9_-]{20,}", r.text)
+    if not r.ok or not m:
+        _fail(f"creating an agent key returned {r.status_code} and showed no key")
+    key = m.group(0)
+    if key in session.get(f"{BASE}/agents", timeout=30).text:
+        _fail("the agent key is shown again after the page that created it")
+    _ok("an agent key is created and shown once")
+
+    def rpc(method, params, with_key=key):
+        return requests.post(f"{BASE}/mcp", timeout=60,
+                             headers={"Authorization": f"Bearer {with_key}"},
+                             json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+    def tool(name, **args):
+        r = rpc("tools/call", {"name": name, "arguments": args})
+        if not r.ok or "result" not in r.json():
+            _fail(f"agent tool {name} returned {r.status_code}: {r.text[:200]}")
+        result = r.json()["result"]
+        return result["isError"], result["content"][0]["text"]
+
+    def must(name, **args):
+        failed, text = tool(name, **args)
+        if failed:
+            _fail(f"agent tool {name} was refused: {text}")
+        return json.loads(text)
+
+    sources = must("list_data_sources")
+    if [s["source_id"] for s in sources] != [demo_id]:
+        _fail(f"the agent sees databases it was not given: {sources}")
+    where = {"source_id": demo_id, "schema_name": "public", "table_name": "customers"}
+    if "customers" not in [t["table_name"] for t in must("list_tables", source_id=demo_id)]:
+        _fail("the agent cannot see the demo tables")
+    if "country" not in [c["name"] for c in must("list_columns", **where)]:
+        _fail("the agent cannot see the customers columns")
+    api = must("create_api", columns=["id", "country"], **where)
+    if api["path"] not in [a["path"] for a in must("list_apis")]:
+        _fail("the agent's new API is missing from its own list")
+    rows = must("fetch_rows", path=api["path"], limit=5, filters={"id__gt": "2"})["data"]
+    if len(rows) != 5 or set(rows[0]) != {"id", "country"} or min(x["id"] for x in rows) <= 2:
+        _fail(f"the agent fetched the wrong rows: {rows}")
+    _ok("an agent lists tables, creates an API and fetches rows from it")
+
+    if requests.get(f"{BASE}{api['path']}", timeout=30).status_code != 401:
+        _fail("an API made by an agent answers without a key")
+    if requests.get(f"{BASE}{api['path']}", headers={"X-API-Key": key}, timeout=30).status_code != 401:
+        _fail("an agent key works as an API key")
+    if not tool("fetch_rows", path=api["path"], filters={"email": "x"})[0]:
+        _fail("the agent filtered on a column its API does not expose")
+    _ok("an agent's API needs a key, and the agent key is not one")
+
+    other = {"source_id": unticked_id, "schema_name": "public", "table_name": DEMO_TABLE}
+    if not (tool("list_tables", source_id=unticked_id)[0] and tool("list_columns", **other)[0]
+            and tool("create_api", columns=["id"], **other)[0]
+            and tool("fetch_rows", path=f"/api/{API_PATH}")[0]):
+        _fail("the agent reached a database it was not given")
+    _ok("a database that was not ticked is out of reach")
+
+    page = session.get(f"{BASE}/agents", timeout=30).text
+    if "Create api" not in page or "Refused or failed" not in page:
+        _fail("the activity list does not show what the agent did")
+    if "Made by agent" not in session.get(f"{BASE}/generator", timeout=30).text:
+        _fail("the API an agent made is not labelled")
+    _ok("the owner can see what the agent did")
+
+    key_id = _psql("SELECT id FROM agent_keys;")
+
+    # The ready-made agent: its file carries a working key for this database only.
+    if f"/agents?database={demo_id}" not in session.get(f"{BASE}/connections", timeout=30).text:
+        _fail("the Databases page has no Create agent button for the demo database")
+    r = session.post(f"{BASE}/agents/ready-made", timeout=60,
+                     data={"name": "Demo agent", "connection_id": demo_id, "expires_days": 7})
+    m = re.search(r'<pre id="agentFile"[^>]*>(.*?)</pre>', r.text, re.S)
+    if not r.ok or not m:
+        _fail(f"creating a ready-made agent returned {r.status_code} and showed no file")
+    agent_file = html.unescape(m.group(1))
+    settings = dict(line.split(": ", 1) for line in agent_file.split("---\n")[1].splitlines())
+    server = json.loads(settings["mcpServers"])[0]["demo-agent"]
+    if "public.customers" not in agent_file or json.loads(settings["tools"]) != "mcp__demo-agent__*":
+        _fail("the ready-made agent does not know the demo tables, or may use other tools")
+    if server["url"] != f"{BASE}/mcp":
+        _fail(f"the ready-made agent points at {server['url']}")
+    r = requests.post(server["url"], headers=server["headers"], timeout=60, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "list_data_sources", "arguments": {}}})
+    if [s["source_id"] for s in json.loads(r.json()["result"]["content"][0]["text"])] != [demo_id]:
+        _fail(f"the ready-made agent reached the wrong databases: {r.text[:200]}")
+    _ok("a ready-made agent knows its database and can reach no other")
+    session.post(f"{BASE}/agents/{key_id}/revoke", timeout=30)
+    codes = {rpc("tools/list", {}).status_code for _ in range(8)}      # both workers
+    if codes != {401}:
+        _fail(f"a revoked agent key still answers: {sorted(codes)}")
+    _ok("a revoked agent key stops at once")
+
+
+def check_api_key_limits(session: requests.Session) -> None:
+    """A key that expires must work until then, and its limit must count every request."""
+    # The API the agent made is the one in this install that needs a key.
+    path = _psql("SELECT base_path FROM generated_apis WHERE created_by_agent IS NOT NULL LIMIT 1;")
+
+    def new_key(days) -> str:
+        r = session.post(f"{BASE}/api-keys/create", json={"name": "verify", "expires_days": days}, timeout=30)
+        if not r.ok:
+            _fail(f"creating an API key returned {r.status_code}")
+        _psql("UPDATE api_keys SET rate_limit_per_minute = 3;")
+        return r.json()["raw_key"]
+
+    def call(key: str, params=None, **headers) -> int:
+        return requests.get(f"{BASE}{path}", params=params, timeout=30,
+                            headers={"X-API-Key": key, **headers}).status_code
+
+    key = new_key(30)
+    if call(key) != 200:
+        _fail("an API key with an expiry date does not work before that date")
+    _psql("UPDATE api_keys SET expires_at = NOW() - INTERVAL '1 minute' WHERE expires_at IS NOT NULL;")
+    if call(key) != 401:
+        _fail("an expired API key still works")
+    _ok("an API key with an expiry date works, then stops")
+
+    tricks = {"nothing extra": {}, "?limit=1": {"params": {"limit": 1}},
+              "a null character": {"params": {"page": 1, "format": "json\0"}},
+              "a forged address": {"X-Forwarded-For": "not-an-address"}}
+    for name, extra in tricks.items():
+        key = new_key(None)
+        codes = [call(key, **extra) for _ in range(5)]
+        if codes != [200, 200, 200, 429, 429]:
+            _fail(f"a limit of 3 a minute, sent {name}, answered {codes}")
+    _ok("the API key rate limit counts every request")
+
+    logged = _psql("SELECT count(*) FROM api_logs WHERE api_key_id IS NOT NULL AND status_code = 200;")
+    if logged != "13":
+        _fail(f"13 requests were served with an API key but {logged} were logged")
+    _ok("every request served with a key is in the usage log")
+
+
+def check_everyday_use(session: requests.Session, own_id: int) -> None:
+    """Faults that only a running install with two workers and a read-only login shows."""
+    demo_id = _psql("SELECT id FROM user_database_connections WHERE host = 'db' AND default_database = 'orbix_demo';")
+
+    def publish(connection_id, table, path, spec="") -> str:
+        r = session.post(f"{BASE}/generator/create", timeout=60, data={
+            "connection_id": connection_id, "schema_name": "public", "table_name": table, "api_name": path,
+            "base_path": path, "version": 1, "auth_type": "none", "default_format": "json", "column_spec": spec})
+        if not r.ok:
+            _fail(f"publishing {path} returned {r.status_code}")
+        return _psql(f"SELECT id FROM generated_apis WHERE base_path = '/api/{path}';")
+
+    def get(path, **params):
+        return requests.get(f"{BASE}/api/{path}", params=params, timeout=30)
+
+    api_id = publish(demo_id, "customers", "daily/customers", json.dumps({"id": None, "first_name": "name"}))
+    r = get("daily/customers/7")
+    if r.status_code != 200 or r.json()["id"] != 7:
+        _fail(f"one record, through a read-only login: {r.status_code} {r.text[:120]}")
+    _ok("one record can be read through a read-only login")
+
+    publish(demo_id, "customers", "daily/all")
+    for bad in ({"id": "abc"}, {"nope": "1"}, {"order_by": "nope"}, {"fields": "nope"}, {"offset": "9" * 30}):
+        if (code := get("daily/all", **bad).status_code) != 400:
+            _fail(f"a bad request {bad} returned {code}, not 400")
+    if get("daily/all/abc").status_code != 400 or get("daily/all/").status_code != 200:
+        _fail("a bad record id or a trailing slash is not handled")
+    _ok("a bad request is told what is wrong with it")
+
+    live = get("daily/customers", limit=5).json()
+    r = session.post(f"{BASE}/api/scheduler/jobs", timeout=30,
+                     json={"api_id": int(api_id), "name": "verify", "refresh_interval_seconds": 300})
+    if r.status_code != 201:
+        _fail(f"scheduling returned {r.status_code}")
+    _psql(f"UPDATE scheduled_jobs SET next_run_at = NOW() WHERE api_id = {api_id};")
+    for _ in range(90):
+        r = get("daily/customers", limit=5)
+        if r.headers.get("X-Cache") == "HIT":
+            break
+        time.sleep(1)
+    else:
+        _fail("the scheduled snapshot was never served")
+    if r.json() != live:
+        _fail(f"a snapshot answers differently from a live read: {r.text[:200]}")
+    _ok("a scheduled API answers exactly as it did live")
+
+    # More slow calls than there are workers. Everyone else must not notice.
+    _psql("CREATE VIEW slow_view AS SELECT pg_sleep(12)::text AS s;")
+    publish(own_id, "slow_view", "daily/slow")
+    with ThreadPoolExecutor(6) as pool:
+        slow = [pool.submit(get, "daily/slow") for _ in range(6)]
+        time.sleep(2)
+        for path in ("/health", "/auth/login") * 4:
+            started = time.monotonic()
+            requests.get(BASE + path, timeout=10).raise_for_status()
+            if (took := time.monotonic() - started) > 3:
+                _fail(f"{path} took {took:.1f}s while other calls were slow")
+        if any(f.done() for f in slow):
+            _fail("the slow calls finished too early to prove anything")
+    _ok("slow calls do not hold up anyone else")
+
+    # Twelve calls, so that both workers are asked. Warm them both first.
+    def codes(path): return {get(path, limit=1).status_code for _ in range(12)}
+    codes("daily/customers")
+    session.post(f"{BASE}/generator/{api_id}/toggle", timeout=30)
+    if (seen := codes("daily/customers")) != {404}:
+        _fail(f"a paused API still answers: {seen}")
+    if codes(API_PATH) != {200}:
+        _fail("the endpoint stopped before its database was deleted")
+    session.post(f"{BASE}/connections/{own_id}/delete", timeout=30)
+    if (seen := codes(API_PATH)) != {404}:
+        _fail(f"an API whose database was deleted still answers: {seen}")
+    _ok("pausing an API or deleting its database takes effect at once")
+
+
 def tear_down() -> None:
     # --remove-orphans so a container left by an interrupted run does not
     # collide with this one on the container name.
@@ -571,6 +792,9 @@ def main() -> None:
     check_csv()
     check_parquet()
     check_write_is_refused()
+    check_agent_access(session, connection_id)
+    check_api_key_limits(session)
+    check_everyday_use(session, connection_id)
 
     tear_down()
     _say("\nEvery check passed. A new user can clone this and it works.")

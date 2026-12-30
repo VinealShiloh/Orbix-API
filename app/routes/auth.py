@@ -50,7 +50,7 @@ def _get_client_ip(request: Request) -> str:
 
 
 @router.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
+def login_page(request: Request):
     """Display login page"""
     # If already logged in, redirect to dashboard
     user = get_current_user(request)
@@ -72,7 +72,7 @@ async def login_page(request: Request):
 
 
 @router.post("/login")
-async def login(
+def login(
     request: Request,
     email: str = Form(...),
     password: str = Form(...),
@@ -92,14 +92,17 @@ async def login(
         user = AuthService.authenticate_user(email, password)
         
         if not user:
+            locked = AuthService.is_locked_out(email)
             return templates.TemplateResponse(
                 "auth/login.html",
                 {
                     "request": request,
-                    "error": "Invalid email/username or password",
+                    "error": "Too many wrong passwords. Wait 15 minutes, or choose Forgot password "
+                             "and use your recovery code." if locked
+                             else "Invalid email/username or password",
                     "email": email
                 },
-                status_code=400
+                status_code=429 if locked else 400
             )
 
         # Create session
@@ -154,7 +157,7 @@ def _signup_closed(request: Request):
 
 
 @router.get("/signup", response_class=HTMLResponse)
-async def signup_page(request: Request):
+def signup_page(request: Request):
     """Display signup page"""
     # If already logged in, redirect to dashboard
     user = get_current_user(request)
@@ -176,7 +179,7 @@ def _derive_username(email: str) -> str:
 
 
 @router.post("/signup")
-async def signup(
+def signup(
     request: Request,
     username: Optional[str] = Form(None),
     email: str = Form(...),
@@ -332,7 +335,7 @@ async def signup(
 
 
 @router.get("/logout")
-async def logout(request: Request):
+def logout(request: Request):
     """Handle logout"""
     # Get session token
     session_token = request.cookies.get(SESSION_COOKIE_NAME)
@@ -347,7 +350,7 @@ async def logout(request: Request):
 
 
 @router.get("/forgot-password", response_class=HTMLResponse)
-async def forgot_password_page(request: Request):
+def forgot_password_page(request: Request):
     """Display forgot password page"""
     return templates.TemplateResponse(
         "auth/forgot_password.html",
@@ -356,7 +359,7 @@ async def forgot_password_page(request: Request):
 
 
 @router.post("/forgot-password")
-async def forgot_password(
+def forgot_password(
     request: Request,
     email: str = Form(...),
     recovery_code: str = Form(...),

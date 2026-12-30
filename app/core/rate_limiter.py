@@ -53,6 +53,10 @@ def pg_rate_limit(bucket: str, identifier: str, limit: int, window: int) -> bool
 
     try:
         with engine.begin() as conn:
+            # One at a time per key: two calls that both count before either
+            # records would both get through.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
+
             # 1. Purge stale rows for this key (slide the window)
             conn.execute(
                 text("""
@@ -171,30 +175,18 @@ def pg_clear_attempts(bucket: str, identifier: str) -> None:
 
 def check_api_key_rate_limit(api_key_id: int, limit_per_minute: int) -> tuple[bool, str]:
     """
-    DB-backed per-minute rate limit for an API key (accurate across multiple workers).
-    Returns (True, "") if under limit, or (False, reason) if exceeded.
+    Per-minute rate limit for an API key, shared by every worker.
+    Returns (True, "") if under the limit, or (False, reason) if exceeded.
 
     The limit comes from the key's own rate_limit_per_minute column — it is
     abuse protection, not a plan limit.
 
-    Stays on the platform/bypass engine intentionally: it doesn't have user_id
-    in scope (called from the api_proxy rate-limit middleware with only an
-    api_key_id). Routing this through RLS without app.user_id would silently
-    return zero rows — i.e., "no requests yet, allow everything" — which is a
-    security bug. api_key_id is globally unique so cross-tenant counting isn't
-    a concern.
+    Counts its own attempts rather than rows in api_logs. The log is best-effort,
+    so a request that could not be logged used to be a request that was not
+    limited, and callers could cause that at will.
     """
     if limit_per_minute <= 0:
         return True, ""
-    engine = get_platform_engine()
-    with engine.connect() as conn:
-        count = conn.execute(
-            text(
-                "SELECT COUNT(*) FROM api_logs "
-                "WHERE api_key_id = :kid AND timestamp > NOW() - INTERVAL '60 seconds'"
-            ),
-            {"kid": api_key_id}
-        ).scalar() or 0
-    if count >= limit_per_minute:
-        return False, f"Rate limit exceeded: {count}/{limit_per_minute} requests in the last 60 seconds"
-    return True, ""
+    if pg_rate_limit("api_key", str(api_key_id), limit_per_minute, 60):
+        return True, ""
+    return False, f"Rate limit exceeded: {limit_per_minute}/{limit_per_minute} requests in the last 60 seconds"

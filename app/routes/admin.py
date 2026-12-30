@@ -161,7 +161,7 @@ def _get_admin_stats() -> dict:
 
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
-async def admin_dashboard(request: Request, user=Depends(require_admin)):
+def admin_dashboard(request: Request, user=Depends(require_admin)):
     """Admin dashboard — platform overview."""
     error_msg = None
     try:
@@ -187,7 +187,7 @@ async def admin_dashboard(request: Request, user=Depends(require_admin)):
 
 
 @router.post("/users/{user_id}/delete")
-async def delete_user(user_id: int, request: Request, user=Depends(require_admin)):
+def delete_user(user_id: int, request: Request, user=Depends(require_admin)):
     """
     Soft-delete a user (admin-only). Keeps the record (audit trail / api_logs) but
     revokes all access. Guards: cannot delete yourself or another admin.
@@ -226,7 +226,7 @@ async def delete_user(user_id: int, request: Request, user=Depends(require_admin
 # Use this to verify enforcement at any time, not just at startup.
 
 @router.get("/rls-status")
-async def rls_status(request: Request, user=Depends(require_admin)):
+def rls_status(request: Request, user=Depends(require_admin)):
     """Live RLS enforcement diagnostic. Admin-only."""
     from app.core.engine import get_request_engine
     from sqlalchemy.exc import ProgrammingError
@@ -297,7 +297,7 @@ async def rls_status(request: Request, user=Depends(require_admin)):
 #   }
 
 @router.get("/redis-status")
-async def redis_status(request: Request, user=Depends(require_admin)):
+def redis_status(request: Request, user=Depends(require_admin)):
     """Live Redis connectivity diagnostic. Admin-only."""
     from app.core.redis_client import get_status
     return JSONResponse(get_status())

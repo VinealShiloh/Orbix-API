@@ -40,7 +40,7 @@ class SQLServerDriver(SQLDriver):
     def get_schemas(self, host, port, database, username, password):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         with engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT schema_name FROM information_schema.schemata
@@ -55,9 +55,10 @@ class SQLServerDriver(SQLDriver):
     def get_tables(self, host, port, database, username, password, schema):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         tables = []
         with engine.connect() as conn:
+            count = self.row_counter(conn)
             # Fetch base tables and views from information_schema
             result = conn.execute(
                 text("""
@@ -71,14 +72,7 @@ class SQLServerDriver(SQLDriver):
                 table_name = row[0]
                 table_type = row[1]
                 object_type = "table" if table_type == "BASE TABLE" else "view"
-                row_count = None
-                try:
-                    count_result = conn.execute(
-                        text(f"SELECT COUNT(*) FROM [{schema}].[{table_name}]")
-                    ).fetchone()
-                    row_count = count_result[0] if count_result else 0
-                except Exception:
-                    pass
+                row_count = count(schema, table_name)
                 tables.append({"table_name": table_name, "row_count": row_count, "object_type": object_type})
 
             # Fetch indexed views (materialized views in SQL Server are indexed views)
@@ -98,21 +92,14 @@ class SQLServerDriver(SQLDriver):
             for row in indexed_views:
                 view_name = row[0]
                 if view_name not in existing_names:
-                    row_count = None
-                    try:
-                        count_result = conn.execute(
-                            text(f"SELECT COUNT(*) FROM [{schema}].[{view_name}]")
-                        ).fetchone()
-                        row_count = count_result[0] if count_result else 0
-                    except Exception:
-                        pass
+                    row_count = count(schema, view_name)
                     tables.append({"table_name": view_name, "row_count": row_count, "object_type": "materialized_view"})
         return tables
 
     def get_columns(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 columns_result = conn.execute(
@@ -182,7 +169,7 @@ class SQLServerDriver(SQLDriver):
     def get_indexes(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -210,7 +197,7 @@ class SQLServerDriver(SQLDriver):
     def get_foreign_keys(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -238,7 +225,7 @@ class SQLServerDriver(SQLDriver):
     def get_table_size(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="sqlserver")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 size = conn.execute(text("""

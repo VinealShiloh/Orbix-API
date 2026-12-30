@@ -28,7 +28,7 @@ def _get_client_ip(request: Request) -> str:
 
 @router.get("", response_class=HTMLResponse)
 @router.get("/", response_class=HTMLResponse)
-async def settings_page(request: Request, user=Depends(require_auth)):
+def settings_page(request: Request, user=Depends(require_auth)):
     """Account settings — profile info, change password, danger zone."""
     account = AuthService.get_user_by_id(user["id"])
     return templates.TemplateResponse(
@@ -44,7 +44,7 @@ async def settings_page(request: Request, user=Depends(require_auth)):
 
 
 @router.post("/password")
-async def change_password(
+def change_password(
     request: Request,
     current_password: str = Form(...),
     new_password: str = Form(...),
@@ -75,7 +75,7 @@ async def change_password(
 
 
 @router.post("/delete")
-async def delete_account(
+def delete_account(
     request: Request,
     password: str = Form(...),
     user=Depends(require_auth),

@@ -16,7 +16,7 @@ from app.drivers import get_all_drivers
 
 
 # ── DB display catalog ────────────────────────────────────────────────────
-# Per-driver UI metadata (logo + tagline + description). Used by the
+# Per-driver UI metadata (tagline + description). Used by the
 # /connections "Add New" tile catalog. Kept in this module instead of a
 # separate file because connections.py is the only consumer — the
 # /data-sources page that used to render it was folded in.
@@ -24,65 +24,51 @@ DB_INFO: dict[str, dict] = {
     "postgresql": {
         "tagline": "Advanced SQL",
         "description": "The world's most advanced open source relational database. Perfect for complex queries and data integrity.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/postgresql/postgresql-original.svg",
     },
     "mysql": {
         "tagline": "Open Source Classic",
         "description": "The most popular open source database. Reliable, fast, and widely supported across platforms.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/mysql/mysql-original.svg",
     },
     "sqlserver": {
         "tagline": "Enterprise Grade",
         "description": "Microsoft's enterprise relational database. Powerful analytics and seamless Windows integration.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/microsoftsqlserver/microsoftsqlserver-plain.svg",
     },
     # Cloud connectors — Tier 1
-    # Icons: devicons for colored SVGs; GitHub org avatars for newer services;
-    # simple-icons (npm CDN) for monochrome logos that work with dark:invert.
     "supabase": {
         "tagline": "Cloud Postgres",
         "description": "Supabase managed PostgreSQL. SSL enforced. Supports both direct (5432) and pooled (6543) ports.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/supabase/supabase-original.svg",
     },
     "neon": {
         "tagline": "Serverless Postgres",
         "description": "Neon serverless PostgreSQL with branching. Always-on SSL, pay-per-compute-second.",
-        "logo_url": "https://avatars.githubusercontent.com/u/77690634?s=200&v=4",
     },
     "rds_postgres": {
         "tagline": "AWS Managed",
         "description": "Amazon RDS for PostgreSQL. Managed, multi-AZ, automatic backups. SSL required.",
-        "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/amazonaws.svg",
     },
     "cloudsql_postgres": {
         "tagline": "GCP Managed",
         "description": "Google Cloud SQL for PostgreSQL. Fully managed, VPC-native, automatic failover. SSL required.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/googlecloud/googlecloud-original.svg",
     },
     "planetscale": {
         "tagline": "Serverless MySQL",
         "description": "PlanetScale serverless MySQL with branching and non-blocking schema changes. SSL required.",
-        "logo_url": "https://avatars.githubusercontent.com/u/50248895?s=200&v=4",
     },
     "rds_mysql": {
         "tagline": "AWS Managed",
         "description": "Amazon RDS for MySQL. Managed, automated backups, read replicas. SSL required.",
-        "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/amazonaws.svg",
     },
     "cloudsql_mysql": {
         "tagline": "GCP Managed",
         "description": "Google Cloud SQL for MySQL. Fully managed with automatic storage increases. SSL required.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/googlecloud/googlecloud-original.svg",
     },
     "azure_sql": {
         "tagline": "Azure Managed",
         "description": "Azure SQL Database — Microsoft's cloud SQL Server. Encrypted connections enforced.",
-        "logo_url": "https://cdn.jsdelivr.net/gh/devicons/devicon/icons/azure/azure-original.svg",
     },
     "clickhouse": {
         "tagline": "Columnar OLAP",
         "description": "ClickHouse blazing-fast columnar database for real-time analytics. Billions of rows per second.",
-        "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/clickhouse.svg",
     },
 }
 
@@ -129,7 +115,7 @@ def _build_db_type_groups():
 
 @router.get("/", response_class=HTMLResponse)
 @router.get("", response_class=HTMLResponse)
-async def list_connections(request: Request):
+def list_connections(request: Request):
     """Display list of all database connections"""
     try:
         user = require_auth(request)
@@ -168,7 +154,6 @@ async def list_connections(request: Request):
             config["key"] = key
             config["tagline"] = DB_INFO.get(key, {}).get("tagline", "")
             config["description"] = DB_INFO.get(key, {}).get("description", "")
-            config["logo_url"] = DB_INFO.get(key, {}).get("logo_url", "")
             sql_databases[key] = config
 
         return templates.TemplateResponse(
@@ -195,7 +180,7 @@ async def list_connections(request: Request):
 
 
 @router.get("/add", response_class=HTMLResponse)
-async def add_connection_page(request: Request):
+def add_connection_page(request: Request):
     """Display add connection form"""
     try:
         user = require_auth(request)
@@ -221,7 +206,7 @@ async def add_connection_page(request: Request):
 
 
 @router.post("/add")
-async def add_connection(
+def add_connection(
     request: Request,
     connection_name: str = Form(...),
     db_type: str = Form(...),
@@ -316,7 +301,7 @@ async def add_connection(
 # alongside /connections/add (the standalone form page) because both
 # routes create the same resource — they just differ in UX entry point.
 @router.post("/connect")
-async def create_connection_from_tile(
+def create_connection_from_tile(
     request: Request,
     connection_name: str = Form(...),
     db_type: str = Form(...),
@@ -360,7 +345,7 @@ async def create_connection_from_tile(
 
 
 @router.get("/{connection_id}/edit", response_class=HTMLResponse)
-async def edit_connection_page(request: Request, connection_id: int):
+def edit_connection_page(request: Request, connection_id: int):
     """Display edit connection form"""
     try:
         user = require_auth(request)
@@ -401,7 +386,7 @@ async def edit_connection_page(request: Request, connection_id: int):
 
 
 @router.post("/{connection_id}/edit")
-async def edit_connection(
+def edit_connection(
     request: Request,
     connection_id: int,
     connection_name: str = Form(...),
@@ -473,7 +458,7 @@ async def edit_connection(
 
 
 @router.post("/{connection_id}/delete")
-async def delete_connection(request: Request, connection_id: int):
+def delete_connection(request: Request, connection_id: int):
     """Handle delete connection"""
     try:
         user = require_auth(request)
@@ -510,7 +495,7 @@ async def delete_connection(request: Request, connection_id: int):
 
 
 @router.post("/{connection_id}/test")
-async def test_connection(request: Request, connection_id: int):
+def test_connection(request: Request, connection_id: int):
     """Test connection health (AJAX endpoint)"""
     try:
         user = require_auth(request)
@@ -533,7 +518,7 @@ async def test_connection(request: Request, connection_id: int):
 
 
 @router.get("/{connection_id}/tables")
-async def get_connection_tables(request: Request, connection_id: int):
+def get_connection_tables(request: Request, connection_id: int):
     """Get schemas and tables for a connection (AJAX endpoint)"""
     try:
         user = require_auth(request)
@@ -569,7 +554,7 @@ async def get_connection_tables(request: Request, connection_id: int):
 
 
 @router.post("/test-before-save")
-async def test_before_save(
+def test_before_save(
     request: Request,
     db_type: str = Form("postgresql"),
     host: str = Form(...),

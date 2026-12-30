@@ -6,6 +6,7 @@ OrbixAPI - Security Utilities
 Password hashing, encryption, and token generation
 """
 
+from functools import lru_cache
 import secrets
 import hashlib
 import hmac
@@ -66,14 +67,20 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def _derive_key_v2() -> bytes:
     """PBKDF2HMAC-SHA256, salted, 200k iterations — current key derivation."""
-    salt = (settings.db_encryption_salt or "orbix_default_salt_v1").encode()
+    return _pbkdf2(settings.db_encryption_key, settings.db_encryption_salt or "orbix_default_salt_v1")
+
+
+@lru_cache(maxsize=4)
+def _pbkdf2(secret: str, salt: str) -> bytes:
+    # Slow on purpose, and every API call decrypts a connection password. The
+    # result is as secret as `secret`, which settings already holds in memory.
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,
-        salt=salt,
+        salt=salt.encode(),
         iterations=_PBKDF2_ITERATIONS,
     )
-    return base64.urlsafe_b64encode(kdf.derive(settings.db_encryption_key.encode()))
+    return base64.urlsafe_b64encode(kdf.derive(secret.encode()))
 
 
 def _derive_key_legacy() -> bytes:

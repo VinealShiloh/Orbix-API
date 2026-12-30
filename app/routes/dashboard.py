@@ -107,7 +107,7 @@ def _get_dashboard_stats(user_id: int) -> dict:
 
 
 @router.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request):
+def dashboard(request: Request):
     """Display main dashboard"""
     # Auth check — redirect to login if unauthenticated
     try:

@@ -124,7 +124,9 @@ def get_job_for_api(api_id: int, user_id: int) -> Optional[dict]:
     """Return the schedule for a specific API (at most one per API)."""
     with user_scoped_transaction(user_id) as conn:
         row = conn.execute(text("""
-            SELECT sj.*, ga.api_name, ga.base_path
+            SELECT sj.*, ga.api_name, ga.base_path,
+                   (SELECT r.error_message FROM scheduled_job_runs r
+                    WHERE r.job_id = sj.id ORDER BY r.started_at DESC LIMIT 1) AS last_error
             FROM scheduled_jobs sj
             JOIN generated_apis ga ON ga.id = sj.api_id
             WHERE sj.api_id = :aid AND sj.user_id = :uid
@@ -265,6 +267,7 @@ def _fetch_rows(job: dict) -> list[dict]:
     from app.core.security import decrypt_string
     from app.drivers import get_sql_driver
     from app.core.engine import get_user_database_engine
+    from app.routes.api_proxy import _row_to_dict
 
     password = decrypt_string(job["encrypted_password"])
     driver = get_sql_driver(job["db_type"] or "postgresql")
@@ -278,22 +281,18 @@ def _fetch_rows(job: dict) -> list[dict]:
     with engine.connect() as conn:
         # Cap rows to prevent OOM from very large tables being snapshotted into Redis.
         # Users needing more can raise SCHEDULER_MAX_ROWS env var.
+        order = "ORDER BY (SELECT NULL) " if driver.needs_order_for_pagination() else ""
+        page = {"limit": MAX_SNAPSHOT_ROWS + 1, "offset": 0}
         result = conn.execute(
-            text(f"SELECT {select_cols} FROM {fq_table} LIMIT :max_rows"),
-            {"max_rows": MAX_SNAPSHOT_ROWS},
+            text(f"SELECT {select_cols} FROM {fq_table} {order}{driver.build_pagination(**page)}"), page
         )
         columns = list(result.keys())
-        rows = []
-        for row in result.fetchall():
-            record = {}
-            for col, val in zip(columns, row):
-                if val is None:
-                    record[col] = None
-                elif hasattr(val, 'isoformat'):
-                    record[col] = val.isoformat()
-                else:
-                    record[col] = val
-            rows.append(record)
+        decoders = driver.decoders(result)
+        rows = [_row_to_dict(row, columns, decoders) for row in result.fetchall()]
+
+    # A partial snapshot would serve missing rows and a wrong total.
+    if len(rows) > MAX_SNAPSHOT_ROWS:
+        raise ValueError(f"Over {MAX_SNAPSHOT_ROWS:,} rows, too many to cache. Requests are read live.")
     return rows
 
 

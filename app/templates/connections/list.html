@@ -127,9 +127,10 @@ Orbix opens no other kind of session.</p>
             <span class="state off">Unknown</span>
             {% endif %}
           </td>
-          <td style="white-space:nowrap;font-family:var(--sans);font-size:12px">
+          <td style="font-family:var(--sans);font-size:12px"><div style="display:flex;flex-wrap:wrap;gap:6px;min-width:190px">
             <button type="button" class="btn js-view-tables" data-conn-id="{{ conn.id }}">Tables</button>
             <button type="button" class="btn js-test-conn" data-conn-id="{{ conn.id }}">Test</button>
+            <a class="btn" href="/agents?database={{ conn.id }}" style="text-decoration:none">Create agent</a>
             {# Demo DB is operator-managed — hide edit/delete to match the
                backend's update/delete refusal. #}
             {% if not conn.is_demo %}
@@ -137,7 +138,7 @@ Orbix opens no other kind of session.</p>
             <button type="button" class="btn danger js-delete-conn"
                     data-conn-id="{{ conn.id }}" data-conn-name="{{ conn.connection_name }}">Delete</button>
             {% endif %}
-          </td>
+          </div></td>
         </tr>
         {% endfor %}
       </tbody>

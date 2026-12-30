@@ -55,54 +55,46 @@ class ClickHouseDriver(SQLDriver):
             return False, f"ClickHouse connection failed: {str(e)}"
 
     def get_schemas(self, host, port, database, username, password):
-        from sqlalchemy import create_engine, text
-        engine = create_engine(self.build_connection_url(host, port, database, username, password))
-        try:
-            with engine.connect() as conn:
-                rows = conn.execute(text("""
-                    SELECT name FROM system.databases
-                    WHERE name NOT IN ('system', 'information_schema', '_temporary_and_external_tables', 'INFORMATION_SCHEMA')
-                    ORDER BY name
-                """)).fetchall()
-            return [r[0] for r in rows]
-        finally:
-            engine.dispose()
+        from app.core.engine import get_user_database_engine
+        from sqlalchemy import text
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
+        with engine.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT name FROM system.databases
+                WHERE name NOT IN ('system', 'information_schema', '_temporary_and_external_tables', 'INFORMATION_SCHEMA')
+                ORDER BY name
+            """)).fetchall()
+        return [r[0] for r in rows]
 
     def get_tables(self, host, port, database, username, password, schema):
-        from sqlalchemy import create_engine, text
-        engine = create_engine(self.build_connection_url(host, port, database, username, password))
+        from app.core.engine import get_user_database_engine
+        from sqlalchemy import text
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         tables = []
-        try:
-            with engine.connect() as conn:
-                rows = conn.execute(
-                    text("SELECT name, engine FROM system.tables WHERE database = :schema ORDER BY name"),
-                    {"schema": schema},
-                ).fetchall()
-                for name, engine_type in rows:
-                    row_count = None
-                    try:
-                        row_count = conn.execute(
-                            text(f"SELECT COUNT(*) FROM `{schema}`.`{name}`")
-                        ).scalar()
-                    except Exception:
-                        pass
-                    tables.append({
-                        "table_name": name,
-                        "row_count": row_count,
-                        "object_type": "view" if "View" in (engine_type or "") else "table",
-                    })
-        finally:
-            engine.dispose()
+        with engine.connect() as conn:
+            count = self.row_counter(conn)
+            rows = conn.execute(
+                text("SELECT name, engine FROM system.tables WHERE database = :schema ORDER BY name"),
+                {"schema": schema},
+            ).fetchall()
+            for name, engine_type in rows:
+                row_count = count(schema, name)
+                tables.append({
+                    "table_name": name,
+                    "row_count": row_count,
+                    "object_type": "view" if "View" in (engine_type or "") else "table",
+                })
         return tables
 
     def get_columns(self, host, port, database, username, password, schema, table):
-        from sqlalchemy import create_engine, text
-        engine = create_engine(self.build_connection_url(host, port, database, username, password))
+        from app.core.engine import get_user_database_engine
+        from sqlalchemy import text
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 rows = conn.execute(
                     text("""
-                        SELECT name, type, default_kind, default_expression, is_in_primary_key
+                        SELECT name, type, default_kind, default_expression
                         FROM system.columns
                         WHERE database = :schema AND table = :table
                         ORDER BY position
@@ -113,7 +105,7 @@ class ClickHouseDriver(SQLDriver):
                     {"name": r[0], "type": r[1], "nullable": True, "default": r[3] or None}
                     for r in rows
                 ]
-                primary_key = [r[0] for r in rows if r[4]]
+                primary_key = self.get_primary_key(engine, schema, table)
                 row_count = None
                 try:
                     row_count = conn.execute(
@@ -130,8 +122,22 @@ class ClickHouseDriver(SQLDriver):
         except Exception as e:
             print(f"[ClickHouse] get_columns failed for {schema}.{table}: {e}")
             return {"columns": [], "primary_key": [], "row_count": None, "column_count": 0}
-        finally:
-            engine.dispose()
+
+    def get_primary_key(self, engine, schema, table):
+        # ClickHouse has no table_constraints. A key can be an expression, such as
+        # toDate(ts), which is not a column we can look up.
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            key = conn.execute(
+                text("SELECT primary_key FROM system.tables WHERE database = :schema AND name = :table"),
+                {"schema": schema, "table": table},
+            ).scalar() or ""
+            columns = {r[0] for r in conn.execute(
+                text("SELECT name FROM system.columns WHERE database = :schema AND table = :table"),
+                {"schema": schema, "table": table},
+            ).fetchall()}
+        parts = [p.strip().strip("`") for p in key.split(",")]
+        return parts if set(parts) <= columns else []
 
     def quote(self, name):
         return "`" + name.replace("`", "``") + "`"
@@ -147,8 +153,9 @@ class ClickHouseDriver(SQLDriver):
         return f"INSERT INTO {fq_table} ({col_list}) VALUES ({val_list})"
 
     def get_table_size(self, host, port, database, username, password, schema, table):
-        from sqlalchemy import create_engine, text
-        engine = create_engine(self.build_connection_url(host, port, database, username, password))
+        from app.core.engine import get_user_database_engine
+        from sqlalchemy import text
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 size = conn.execute(
@@ -162,8 +169,6 @@ class ClickHouseDriver(SQLDriver):
             return {"size_bytes": size, "size_formatted": _format_size(size)}
         except Exception:
             return {"size_bytes": None, "size_formatted": "Unknown"}
-        finally:
-            engine.dispose()
 
     def get_role_privileges(self, host, port, database, username, password):
         """Parse SHOW GRANTS, which ClickHouse returns in MySQL-like form."""

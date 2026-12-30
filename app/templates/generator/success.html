@@ -74,8 +74,13 @@
 
 <div class="panel">
   <h2>Calling it</h2>
-<pre>$ curl "{{ request.url.scheme }}://{{ request.url.netloc }}{{ api.base_path }}?limit=100"
+<pre>$ curl {% if api.auth_type == 'api_key' %}-H "X-API-Key: YOUR_KEY" {% elif api.auth_type == 'jwt' %}-H "Authorization: Bearer YOUR_TOKEN" {% elif api.auth_type == 'basic' %}-u "orbix:YOUR_KEY" {% endif %}"{{ request.url.scheme }}://{{ request.url.netloc }}{{ api.base_path }}?limit=100"
 200 OK   application/json</pre>
+  {% if api.auth_type in ('api_key', 'basic') %}
+  <p>Replace YOUR_KEY with a key from <a href="/api-keys">API keys</a>.</p>
+  {% elif api.auth_type == 'jwt' %}
+  <p>Get a token from <code>/auth/token</code>. See <a href="/docs">Documentation</a>.</p>
+  {% endif %}
 </div>
 
 {% endblock %}

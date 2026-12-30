@@ -6,55 +6,11 @@ OrbixAPI - API Service
 Business logic for API generation and management
 """
 
-import time
-import threading
 from sqlalchemy import text
 from typing import Optional, List, Dict, Any
 from app.core.engine import get_platform_engine, user_scoped_transaction
 from app.services.connection_service import ConnectionService
 from app.drivers import get_driver
-
-# ---------------------------------------------------------------------------
-# In-process TTL cache for get_api_by_base_path()
-# Avoids a platform DB round-trip + Fernet decrypt on every proxy request.
-# TTL of 60 s means a toggled/deleted API stops serving within one minute.
-#
-# Hits only. Misses are not cached — see get_api_by_base_path(). The cache is
-# per worker and there are two, so nothing here is a cross-process truth.
-# ---------------------------------------------------------------------------
-_API_CACHE_TTL = 60  # seconds
-_api_path_cache: Dict[str, tuple] = {}  # base_path -> (api_config | None, expires_at)
-_cache_lock = threading.Lock()
-
-
-def _cache_get(base_path: str):
-    """Return the cached api config, or the _MISS sentinel if not cached."""
-    with _cache_lock:
-        entry = _api_path_cache.get(base_path)
-        if entry is None:
-            return _MISS
-        config, expires_at = entry
-        if time.monotonic() < expires_at:
-            return config
-        del _api_path_cache[base_path]
-        return _MISS
-
-
-def _cache_set(base_path: str, config):
-    with _cache_lock:
-        _api_path_cache[base_path] = (config, time.monotonic() + _API_CACHE_TTL)
-
-
-def _cache_invalidate(base_path: str):
-    with _cache_lock:
-        _api_path_cache.pop(base_path, None)
-
-
-class _MissSentinel:
-    pass
-
-
-_MISS = _MissSentinel()
 
 
 class APIService:
@@ -212,6 +168,7 @@ class APIService:
         default_format: str = "json",
         version: int = 1,
         column_aliases: Optional[Dict[str, str]] = None,
+        created_by_agent: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new generated API
@@ -250,13 +207,13 @@ class APIService:
                 INSERT INTO generated_apis (
                     user_id, connection_id, api_name, schema_name,
                     table_name, base_path, version, enabled_methods, auth_type,
-                    allowed_columns, column_aliases, default_format,
+                    allowed_columns, column_aliases, default_format, created_by_agent,
                     is_active, created_at, updated_at
                 )
                 VALUES (
                     :user_id, :connection_id, :api_name, :schema_name,
                     :table_name, :base_path, :version, :enabled_methods, :auth_type,
-                    :allowed_columns, CAST(:column_aliases AS JSONB), :default_format,
+                    :allowed_columns, CAST(:column_aliases AS JSONB), :default_format, :created_by_agent,
                     true, NOW(), NOW()
                 )
                 RETURNING id, api_name, base_path, created_at, version
@@ -277,6 +234,7 @@ class APIService:
                     "allowed_columns": allowed_columns,
                     "column_aliases":  aliases_to_persist,
                     "default_format":  default_format if default_format in ("json", "csv", "parquet") else "json",
+                    "created_by_agent": created_by_agent,
                 }
             ).fetchone()
 
@@ -318,7 +276,9 @@ class APIService:
                     ga.is_read_only,
                     ga.version,
                     ga.deprecated_at,
-                    ga.column_aliases
+                    ga.column_aliases,
+                    ga.connection_id,
+                    ga.created_by_agent
                 FROM generated_apis ga
                 JOIN user_database_connections udc ON ga.connection_id = udc.id
                 WHERE ga.user_id = :user_id
@@ -346,6 +306,8 @@ class APIService:
                     "version":         row[13] if row[13] is not None else 1,
                     "deprecated_at":   row[14],
                     "column_aliases":  row[15] or {},
+                    "connection_id":   row[16],
+                    "created_by_agent": row[17],
                 })
 
             return apis
@@ -420,16 +382,6 @@ class APIService:
             The new is_active value, or None if not found.
         """
         with user_scoped_transaction(user_id) as conn:
-            # Fetch base_path first so we can invalidate the cache
-            row = conn.execute(
-                text("SELECT base_path FROM generated_apis WHERE id = :api_id AND user_id = :user_id"),
-                {"api_id": api_id, "user_id": user_id}
-            ).fetchone()
-            if not row:
-                return None
-
-            base_path = row[0]
-
             result = conn.execute(
                 text("""
                     UPDATE generated_apis
@@ -440,7 +392,6 @@ class APIService:
                 {"api_id": api_id, "user_id": user_id}
             ).fetchone()
 
-        _cache_invalidate(base_path)
         return result[0] if result else None
 
     @staticmethod
@@ -452,15 +403,6 @@ class APIService:
             The new is_read_only value, or None if not found.
         """
         with user_scoped_transaction(user_id) as conn:
-            row = conn.execute(
-                text("SELECT base_path FROM generated_apis WHERE id = :api_id AND user_id = :user_id"),
-                {"api_id": api_id, "user_id": user_id}
-            ).fetchone()
-            if not row:
-                return None
-
-            base_path = row[0]
-
             result = conn.execute(
                 text("""
                     UPDATE generated_apis
@@ -471,7 +413,6 @@ class APIService:
                 {"api_id": api_id, "user_id": user_id}
             ).fetchone()
 
-        _cache_invalidate(base_path)
         return result[0] if result else None
 
     @staticmethod
@@ -489,26 +430,12 @@ class APIService:
         engine = get_platform_engine()
 
         with engine.begin() as conn:
-            # Fetch base_path before deleting so we can invalidate the cache
-            row = conn.execute(
-                text("SELECT base_path FROM generated_apis WHERE id = :api_id AND user_id = :user_id"),
-                {"api_id": api_id, "user_id": user_id}
-            ).fetchone()
-
-            if not row:
-                return False
-
-            base_path = row[0]
-
             result = conn.execute(
                 text("DELETE FROM generated_apis WHERE id = :api_id AND user_id = :user_id"),
                 {"api_id": api_id, "user_id": user_id}
             )
 
-        if result.rowcount > 0:
-            _cache_invalidate(base_path)
-            return True
-        return False
+        return result.rowcount > 0
 
     @staticmethod
     def get_user_api_stats(user_id: int) -> Dict[int, Dict]:
@@ -562,13 +489,10 @@ class APIService:
     def get_api_by_base_path(base_path: str) -> Optional[Dict[str, Any]]:
         """
         Look up a generated API by its base_path (for proxy routing).
-        Results are cached in-process for _API_CACHE_TTL seconds to avoid
-        a platform DB round-trip + Fernet decrypt on every proxy request.
-        """
-        cached = _cache_get(base_path)
-        if not isinstance(cached, _MissSentinel):
-            return cached  # may be None (known-404) or a dict
 
+        Never cached. There are two workers, so a cached copy outlives the row:
+        a paused API, or one whose database was deleted, went on serving data.
+        """
         engine = get_platform_engine()
 
         with engine.connect() as conn:
@@ -604,13 +528,6 @@ class APIService:
             result = conn.execute(query, {"base_path": base_path}).fetchone()
 
             if not result:
-                # Deliberately NOT cached. A miss cached here is a hard 404 for
-                # the next 60 s in THIS worker, and _cache_invalidate() on
-                # publish only reaches the worker that handled the POST — so a
-                # just-published endpoint returned 404 from the other worker
-                # until the TTL ran out. Publish it, call it, get 404; call
-                # again, get data. A miss is one indexed lookup; the cache is
-                # here for the Fernet decrypt on hits, which this is not.
                 return None
 
             # Decrypt password
@@ -642,7 +559,6 @@ class APIService:
                 "deprecated_at":  result[18],
                 "column_aliases": result[19] or {},
             }
-            _cache_set(base_path, api_config)
             return api_config
 
     @staticmethod
@@ -701,8 +617,3 @@ class APIService:
                     {"id": api_id, "uid": user_id},
                 )
                 return False
-
-    @staticmethod
-    def invalidate_api_cache(base_path: str):
-        """Evict a cached API config immediately (call on delete/toggle/update)."""
-        _cache_invalidate(base_path)

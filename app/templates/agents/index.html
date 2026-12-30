@@ -1,0 +1,235 @@
+{% extends "_base.html" %}
+{% set active_page = "agents" %}
+{% set mcp_url = request.url.scheme ~ "://" ~ request.url.netloc ~ "/mcp" %}
+
+{% block title %}Agents{% endblock %}
+{% block subtitle %}
+<p>Let an AI agent find tables, publish read-only APIs and fetch rows, on the
+databases you choose. It can never write data, create keys or see a password.</p>
+{% endblock %}
+
+{% block body %}
+<style>
+  .agents .panel>.note{margin:0 18px 12px}
+  .agents .panel>pre{margin-bottom:18px}
+  .agents .panel>details{margin:0 18px 18px}
+  .agents>.panel+.note{margin-top:22px}
+  .agents tbody td:first-child{min-width:0}
+</style>
+<div class="agents">
+{% if raw_key %}
+<div class="panel" id="agent-key-created">
+  <h2>Agent key created</h2>
+  <div class="note warn">
+    <b>Shown once</b>
+    Copy it now. Orbix stores only a hash, so it cannot show this key again.
+  </div>
+  <div class="actions">
+    <input id="agentKey" type="text" readonly value="{{ raw_key }}" aria-label="Agent key"
+           style="font-family:var(--mono);flex:1;max-width:520px">
+    <button type="button" class="btn pri" id="copyAgentKey">Copy</button>
+  </div>
+  <p style="margin-top:18px">For Claude Code, run this:</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">claude mcp add --transport http orbix {{ mcp_url }} --header "Authorization: Bearer {{ raw_key }}"</pre>
+  <p>For other agents, add an MCP server with this address and header:</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ mcp_url }}
+Authorization: Bearer {{ raw_key }}</pre>
+</div>
+{% endif %}
+
+{% if ready %}
+<div class="panel" id="agent-ready">
+  <h2>Your agent is ready</h2>
+  <div class="note warn">
+    <b>Download it now</b>
+    The file holds the agent's key, so treat it like a password. Orbix cannot show it again.
+  </div>
+  <p>1. Download the agent.</p>
+  <div class="actions"><button type="button" class="btn pri" id="downloadAgent"
+       data-file="{{ ready.id }}.md">Download {{ ready.id }}.md</button></div>
+  <p>2. Move it to the <span class="path">.claude/agents</span> folder in your home folder. On Mac or Linux, run:</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">mkdir -p ~/.claude/agents && mv ~/Downloads/{{ ready.id }}.md ~/.claude/agents/ && chmod 600 ~/.claude/agents/{{ ready.id }}.md</pre>
+  <p>3. Start it, then ask a question.</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">claude --agent {{ ready.id }}</pre>
+  <details>
+    <summary>See what is in the file</summary>
+<pre id="agentFile" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ ready.file }}</pre>
+  </details>
+</div>
+{% endif %}
+
+<div class="note" style="border-bottom:1px solid var(--rule)">
+  <b>Where the data goes</b>
+  Rows an agent fetches are usually sent to the company that runs it, such as
+  Anthropic or OpenAI. Choose only databases you are happy to share that way.
+</div>
+
+{% set expiry_options %}
+          {% for d in expiry_choices %}
+          <option value="{{ d }}"{% if d == 30 %} selected{% endif %}>{{ d }} days</option>
+          {% endfor %}
+{% endset %}
+
+{% if connections %}
+<div class="panel">
+  <h2>Create an agent for me</h2>
+  {% if ready_error %}<div class="note warn"><b>Agent not created</b>{{ ready_error }}</div>{% endif %}
+  <p>Orbix makes an agent that already knows one database. You run it in Claude Code.</p>
+  <form method="POST" action="/agents/ready-made">
+    <div class="field">
+      <label for="readyDatabase">Database
+        <span>The agent can read this one and no other.</span>
+      </label>
+      <div>
+        <select id="readyDatabase" name="connection_id" required>
+          {% for c in connections %}
+          <option value="{{ c.id }}"{% if c.id | string == chosen %} selected{% endif %}>{{ c.connection_name }} ({{ c.db_type_name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="readyName">Agent name
+        <span>Leave empty to name it after the database.</span>
+      </label>
+      <div><input id="readyName" name="name" type="text" maxlength="100" placeholder="e.g. Sales agent"></div>
+    </div>
+    <div class="field">
+      <label for="readyExpiry">Stops working after
+        <span>Every agent key expires.</span>
+      </label>
+      <div><select id="readyExpiry" name="expires_days">{{ expiry_options }}</select></div>
+    </div>
+    <div class="actions"><button type="submit" class="btn pri">Create agent</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Use your own agent</h2>
+  {% if error %}<div class="note warn"><b>Key not created</b>{{ error }}</div>{% endif %}
+  {% if connections %}
+  <form method="POST" action="/agents/create">
+    <div class="field">
+      <label for="agentName">Agent name
+        <span>Shown on the APIs it makes and in the activity below.</span>
+      </label>
+      <div><input id="agentName" name="name" type="text" required maxlength="100"
+                  placeholder="e.g. Claude on my laptop"></div>
+    </div>
+    <div class="field">
+      <label>Databases it may use
+        <span>It can read any table in a database you tick.</span>
+      </label>
+      <div>
+        {% for c in connections %}
+        <label style="display:flex;gap:9px;align-items:center;padding:4px 0">
+          <input type="checkbox" name="connection_ids" value="{{ c.id }}" style="width:auto">
+          {{ c.connection_name }} ({{ c.db_type_name }})
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="field">
+      <label for="agentExpiry">Stops working after
+        <span>Every agent key expires.</span>
+      </label>
+      <div>
+        <select id="agentExpiry" name="expires_days">{{ expiry_options }}</select>
+      </div>
+    </div>
+    <div class="actions"><button type="submit" class="btn pri">Create agent key</button></div>
+  </form>
+  {% else %}
+  <div class="empty">
+    <h3>No databases yet</h3>
+    <p>Connect a database first, then choose which agents may use it.</p>
+    <a href="/connections/add" class="btn pri">Add a database</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>Agent keys</h2>
+  {% if keys %}
+  <table>
+    <thead><tr>
+      <th>Agent</th><th>Key</th><th>Databases</th><th>Last used</th>
+      <th>Expires</th><th>State</th><th></th>
+    </tr></thead>
+    <tbody>
+      {% for k in keys %}
+      <tr>
+        <td>{{ k.name }}</td>
+        <td><span class="path">{{ k.key_prefix }}…</span></td>
+        <td>{{ k.databases | join(', ') or 'None left' }}</td>
+        <td class="num" style="white-space:nowrap">{{ k.last_used_at.strftime('%d %b %H:%M') if k.last_used_at else 'Never' }}</td>
+        <td class="num" style="white-space:nowrap">{{ k.expires_at.strftime('%d %b %Y') if k.expires_at else '' }}</td>
+        <td><span class="state {{ 'ok' if k.state == 'active' else 'off' }}">{{ k.state | capitalize }}</span></td>
+        <td class="r">
+          {% if k.state == 'active' %}
+          <form method="POST" action="/agents/{{ k.id }}/revoke" class="js-revoke-agent">
+            <button type="submit" class="btn danger">Revoke</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty"><h3>No agent keys yet</h3>
+    <p>Create one above and give it to your agent.</p></div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>Recent activity</h2>
+  {% if activity %}
+  <table>
+    <thead><tr><th>When</th><th>Agent</th><th>Action</th><th>On</th><th>Result</th></tr></thead>
+    <tbody>
+      {% for a in activity %}
+      <tr>
+        <td class="num" style="white-space:nowrap">{{ a.created_at.strftime('%Y-%m-%d %H:%M:%S') if a.created_at else '' }}</td>
+        <td>{{ a.agent }}</td>
+        <td>{{ (a.tool or '') | replace('_', ' ') | capitalize }}</td>
+        <td><span class="path">{{ a.target or '' }}</span></td>
+        <td><span class="state {{ 'ok' if a.ok else 'off' }}">{{ 'Done' if a.ok else 'Refused or failed' }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty"><h3>Nothing yet</h3>
+    <p>Everything an agent does appears here, for 90 days.</p></div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var copy = document.getElementById('copyAgentKey');
+    if (copy) copy.addEventListener('click', function() {
+        navigator.clipboard.writeText(document.getElementById('agentKey').value)
+            .then(function() { copy.textContent = 'Copied'; });
+    });
+    var download = document.getElementById('downloadAgent');
+    if (download) download.addEventListener('click', function() {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(
+            [document.getElementById('agentFile').textContent], {type: 'text/markdown'}));
+        a.download = download.dataset.file;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    });
+    document.querySelectorAll('.js-revoke-agent').forEach(function(form) {
+        form.addEventListener('submit', function(e) {
+            if (!confirm('Revoke this key? The agent loses access at once.')) e.preventDefault();
+        });
+    });
+});
+</script>
+{% endblock %}

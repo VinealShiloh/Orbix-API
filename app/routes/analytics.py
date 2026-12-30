@@ -236,7 +236,7 @@ def _get_refused_verbs(user_id: int) -> list:
 
 
 @router.get("/", response_class=HTMLResponse)
-async def analytics_page(request: Request):
+def analytics_page(request: Request):
     """Analytics dashboard — KPI cards + top endpoints table."""
     try:
         user = require_auth(request)
@@ -266,7 +266,7 @@ async def analytics_page(request: Request):
 
 
 @router.get("/chart-data")
-async def analytics_chart_data(request: Request):
+def analytics_chart_data(request: Request):
     """
     JSON endpoint for Chart.js — returns 30-day daily request + error counts.
     Response shape:

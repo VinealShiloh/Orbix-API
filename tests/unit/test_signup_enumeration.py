@@ -24,7 +24,6 @@ History, because this property changed shape twice:
 These tests pin that: the refusal must not vary with the submission, and it
 must not echo any of it back.
 """
-import asyncio
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -45,15 +44,13 @@ def _request():
 
 
 def _signup(email, username="someone", password="Str0ng-Passw0rd!"):
-    return asyncio.run(
-        auth_routes.signup(
-            request=_request(),
-            username=username,
-            email=email,
-            password=password,
-            confirm_password=password,
-            full_name=None,
-        )
+    return auth_routes.signup(
+        request=_request(),
+        username=username,
+        email=email,
+        password=password,
+        confirm_password=password,
+        full_name=None,
     )
 
 

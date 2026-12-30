@@ -135,7 +135,15 @@ def run(migrations_dir: Path | None = None) -> None:
 
     engine = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
 
+    lock = None
     try:
+        # The app boots two workers and each one calls this. IF NOT EXISTS does
+        # not make concurrent CREATE TABLE safe, and the worker that loses takes
+        # the whole app down with it. The second one waits here instead, then
+        # finds nothing to do. invalidate() below closes the session, which is
+        # what releases the lock.
+        lock = engine.connect()
+        lock.exec_driver_sql("SELECT pg_advisory_lock(727249)")
         with engine.begin() as conn:
             _bootstrap_state(conn)
             applied = _applied_versions(conn)
@@ -158,6 +166,8 @@ def run(migrations_dir: Path | None = None) -> None:
         log.error("migration failed, refusing to boot app: %s", e, exc_info=True)
         raise SystemExit(f"MIGRATION FAILURE: {e}") from e
     finally:
+        if lock is not None:
+            lock.invalidate()
         engine.dispose()
 
 

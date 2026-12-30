@@ -3,7 +3,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """OrbixAPI - MySQL Driver"""
 
+import json
+import re
+from datetime import datetime
 from app.drivers.base import SQLDriver, _format_size
+
+_NUMBERS = {"tinyint", "smallint", "mediumint", "int", "bigint", "decimal", "float", "double", "year"}
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+
+# Column type codes in the MySQL protocol
+_TINYINT, _JSON = 1, 245
 
 
 class MySQLDriver(SQLDriver):
@@ -21,11 +30,15 @@ class MySQLDriver(SQLDriver):
 
     def timeout_connect_args(self, seconds: int) -> dict:
         """
-        MySQL 5.7.8+ / MariaDB 10.1+. init_command runs once per pooled
-        connection; max_execution_time is in milliseconds and caps SELECTs
-        only, which is every query Orbix issues.
+        init_command runs once per pooled connection. MySQL 5.7.8+ and MariaDB
+        10.1+ name this setting differently, count it differently, and refuse
+        each other's. Each runs only its own versioned comment.
         """
-        return {"init_command": f"SET SESSION max_execution_time={seconds * 1000}"}
+        return {"init_command": (
+            "SET @orbix = 1 "
+            f"/*!50708 , SESSION max_execution_time = {seconds * 1000} */ "
+            f"/*M!100100 , SESSION max_statement_time = {seconds} */"
+        )}
 
     def test_connection(self, host, port, database, username, password):
         try:
@@ -43,7 +56,7 @@ class MySQLDriver(SQLDriver):
     def get_schemas(self, host, port, database, username, password):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         with engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT schema_name FROM information_schema.schemata
@@ -55,9 +68,10 @@ class MySQLDriver(SQLDriver):
     def get_tables(self, host, port, database, username, password, schema):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         tables = []
         with engine.connect() as conn:
+            count = self.row_counter(conn)
             result = conn.execute(
                 text("""
                     SELECT table_name, table_type FROM information_schema.tables
@@ -70,21 +84,14 @@ class MySQLDriver(SQLDriver):
                 table_name = row[0]
                 table_type = row[1]
                 object_type = "table" if table_type == "BASE TABLE" else "view"
-                row_count = None
-                try:
-                    count_result = conn.execute(
-                        text(f"SELECT COUNT(*) FROM `{schema}`.`{table_name}`")
-                    ).fetchone()
-                    row_count = count_result[0] if count_result else 0
-                except Exception:
-                    pass
+                row_count = count(schema, table_name)
                 tables.append({"table_name": table_name, "row_count": row_count, "object_type": object_type})
         return tables
 
     def get_columns(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 columns_result = conn.execute(
@@ -100,21 +107,7 @@ class MySQLDriver(SQLDriver):
                     {"name": r[0], "type": r[1], "nullable": r[2] == "YES", "default": r[3]}
                     for r in columns_result
                 ]
-                pk_result = conn.execute(
-                    text("""
-                        SELECT kcu.column_name
-                        FROM information_schema.table_constraints tc
-                        JOIN information_schema.key_column_usage kcu
-                            ON tc.constraint_name = kcu.constraint_name
-                            AND tc.table_schema = kcu.table_schema
-                            AND tc.table_name = kcu.table_name
-                        WHERE tc.constraint_type = 'PRIMARY KEY'
-                        AND tc.table_schema = :schema AND tc.table_name = :table
-                        ORDER BY kcu.ordinal_position
-                    """),
-                    {"schema": schema, "table": table}
-                ).fetchall()
-                primary_key = [r[0] for r in pk_result]
+                primary_key = self.get_primary_key(engine, schema, table)
                 try:
                     count_result = conn.execute(
                         text(f"SELECT COUNT(*) FROM `{schema}`.`{table}`")
@@ -132,6 +125,60 @@ class MySQLDriver(SQLDriver):
             print(f"[MySQL] get_columns failed for {schema}.{table}: {type(e).__name__}: {e}")
             return {"columns": [], "primary_key": [], "row_count": None, "column_count": 0,
                     "message": f"MySQL error: {e}"}
+
+    def get_primary_key(self, engine, schema, table):
+        # Not table_constraints: MariaDB hides it from a login that can only
+        # SELECT, and every key in MySQL has the same name, PRIMARY.
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT column_name FROM information_schema.statistics
+                    WHERE index_name = 'PRIMARY'
+                      AND table_schema = :schema AND table_name = :table
+                    ORDER BY seq_in_index
+                """),
+                {"schema": schema, "table": table},
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def value_checker(self, engine, schema, table):
+        # MySQL does not refuse a bad value, it guesses: 'abc' and 'true' are 0,
+        # '7abc' is 7. That returns the wrong rows, so check first.
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            types = {name: str(kind).lower() for name, kind in conn.execute(
+                text("""
+                    SELECT column_name, data_type FROM information_schema.columns
+                    WHERE table_schema = :schema AND table_name = :table
+                """),
+                {"schema": schema, "table": table},
+            ).fetchall()}
+
+        def check(column, value):
+            kind = types.get(column)
+            if kind == "tinyint" and value.lower() in ("true", "false"):
+                return "1" if value.lower() == "true" else "0"
+            if kind in _NUMBERS and not _NUMBER.fullmatch(value.strip()):
+                raise ValueError(value)
+            if kind in ("date", "datetime", "timestamp"):
+                try:
+                    datetime.fromisoformat(value)
+                except ValueError:
+                    datetime.strptime(value, "%Y-%m-%d")   # also 2026-1-5
+            return value
+
+        return check
+
+    def decoders(self, result):
+        found = {}
+        for i, column in enumerate(result.cursor.description):
+            if column[1] == _JSON:
+                found[i] = lambda v: v if v is None else json.loads(v)
+            elif column[1] == _TINYINT and column[3] == 1:
+                # BOOLEAN is TINYINT(1), which can also hold other numbers. Keep those.
+                found[i] = lambda v: bool(v) if v in (0, 1) else v
+        return found
 
     def quote(self, name):
         return "`" + name.replace("`", "``") + "`"
@@ -151,7 +198,7 @@ class MySQLDriver(SQLDriver):
     def get_indexes(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -175,7 +222,7 @@ class MySQLDriver(SQLDriver):
     def get_foreign_keys(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -201,7 +248,7 @@ class MySQLDriver(SQLDriver):
     def get_table_size(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="mysql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 size = conn.execute(text("""

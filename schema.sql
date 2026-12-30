@@ -179,6 +179,7 @@ CREATE TABLE generated_apis (
     is_active       BOOLEAN DEFAULT TRUE,
     is_read_only    BOOLEAN NOT NULL DEFAULT FALSE,
     graphql_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by_agent VARCHAR(100),  -- migration 021 — name of the agent key that made it
     deprecated_at   TIMESTAMP WITH TIME ZONE DEFAULT NULL,  -- migration 007
     created_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -189,6 +190,36 @@ CREATE INDEX idx_generated_apis_path       ON generated_apis(base_path);
 CREATE INDEX idx_generated_apis_active     ON generated_apis(is_active) WHERE is_active = TRUE;
 CREATE INDEX idx_generated_apis_version    ON generated_apis(user_id, connection_id, schema_name, table_name);
 CREATE INDEX idx_generated_apis_deprecated ON generated_apis(user_id, deprecated_at) WHERE deprecated_at IS NOT NULL;
+
+-- ============================================================
+-- AGENT ACCESS  (migration 021)
+-- Agent keys are kept apart from api_keys so neither works as the other.
+-- ============================================================
+CREATE TABLE agent_keys (
+    id             SERIAL PRIMARY KEY,
+    user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name           VARCHAR(100) NOT NULL,
+    key_hash       VARCHAR(64) UNIQUE NOT NULL,
+    key_prefix     VARCHAR(20) NOT NULL,
+    connection_ids INTEGER[] NOT NULL,
+    expires_at     TIMESTAMPTZ NOT NULL,
+    last_used_at   TIMESTAMPTZ,
+    revoked_at     TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_agent_keys_user ON agent_keys(user_id);
+
+CREATE TABLE agent_activity (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    agent_key_id INTEGER NOT NULL REFERENCES agent_keys(id) ON DELETE CASCADE,
+    tool         VARCHAR(50) NOT NULL,
+    target       TEXT,
+    ok           BOOLEAN NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_agent_activity_user
+    ON agent_activity(user_id, created_at DESC);
 
 -- ============================================================
 -- API LOGS  (monthly range-partitioned by timestamp)
@@ -396,6 +427,18 @@ GRANT EXECUTE ON FUNCTION app_current_user_id() TO orbix_app;
 
 -- ─── ENABLE RLS + policies on every multi-tenant table ──────
 -- NOT FORCE — owner keeps bypassing so migrations + admin can still work.
+ALTER TABLE agent_keys ENABLE ROW LEVEL SECURITY;
+CREATE POLICY agk_user_isolation ON agent_keys
+    FOR ALL TO orbix_app
+    USING      (user_id = app_current_user_id())
+    WITH CHECK (user_id = app_current_user_id());
+
+ALTER TABLE agent_activity ENABLE ROW LEVEL SECURITY;
+CREATE POLICY aga_user_isolation ON agent_activity
+    FOR ALL TO orbix_app
+    USING      (user_id = app_current_user_id())
+    WITH CHECK (user_id = app_current_user_id());
+
 
 ALTER TABLE user_database_connections ENABLE ROW LEVEL SECURITY;
 CREATE POLICY udc_user_isolation ON user_database_connections

@@ -10,41 +10,7 @@
    still Tailwind. orbix.css is loaded first so Tailwind utilities win
    where both apply. See ROADMAP.md for the remaining body conversion. #}
 <link rel="stylesheet" href="{{ url_for('static', path='/orbix.css') }}?v={{ asset_v }}">
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
-<script id="tailwind-config">
-    tailwind.config = {
-        darkMode: "class",
-        theme: {
-            extend: {
-                colors: {
-                    "primary":       "#256af4",
-                    "accent":        "#7c3aed",
-                    "dark-bg":       "#080b11",
-                    "dark-surface":  "#0d1117",
-                    "dark-border":   "#1e2a3a",
-                    "light-bg":      "#f8fafc",
-                    "light-surface": "#ffffff",
-                },
-                fontFamily: { "display": ["IBM Plex Sans", "system-ui", "sans-serif"] },
-                boxShadow: {
-                    "glow-blue":   "0 0 20px 0 rgba(37,106,244,0.35)",
-                    "glow-violet": "0 0 20px 0 rgba(124,58,237,0.30)",
-                    "glow-sm":     "0 0 8px 0 rgba(37,106,244,0.20)",
-                    "card-hover":  "0 4px 16px 0 rgba(0,0,0,0.30)",
-                },
-                borderRadius: {
-                    "none":"0","sm":"4px","DEFAULT":"8px","md":"12px","lg":"16px","xl":"20px","2xl":"24px",
-                },
-            },
-        },
-    }
-</script>
-<style type="text/tailwindcss">
-    body { min-height: 100vh; }
-    .form-input:focus { box-shadow: none !important; }
-    select option { background-color: #0d1117; color: white; }
-</style>
+<link rel="stylesheet" href="{{ url_for('static', path='/generator.css') }}?v={{ asset_v }}">
 </head>
 <body class="font-display bg-light-bg dark:bg-dark-bg text-slate-900 dark:text-white transition-colors duration-200">
 
@@ -283,6 +249,9 @@
                         <div class="flex items-center gap-1.5">
                             <p class="font-bold text-sm truncate text-slate-900 dark:text-white" title="{{ api.api_name }}">{{ api.api_name }}</p>
                             <span class="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold rounded bg-slate-100 dark:bg-dark-bg text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-dark-border font-mono">v{{ api.version }}</span>
+                            {% if api.created_by_agent %}
+                            <span class="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold rounded bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20" title="Made by agent: {{ api.created_by_agent }}">Made by agent</span>
+                            {% endif %}
                             {% if api.deprecated_at %}
                             <span class="deprecated-badge flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-500/15 text-amber-400 border border-amber-500/20">Deprecated</span>
                             {% endif %}
@@ -1889,7 +1858,7 @@ async function _loadCurrentJob(apiId) {
         document.getElementById('sched-status-next').textContent = schedCurrentJob.next_run_at ? `Next: ${fmtTs(schedCurrentJob.next_run_at)}` : '';
 
         const meta = d.snapshot_meta;
-        document.getElementById('sched-status-rows').textContent = meta ? `${meta.row_count.toLocaleString()} rows cached` : '';
+        document.getElementById('sched-status-rows').textContent = schedCurrentJob.last_error || (meta ? `${meta.row_count.toLocaleString()} rows cached` : '');
 
     } catch(e) { console.error('loadCurrentJob error:', e); }
 }

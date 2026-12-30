@@ -14,6 +14,7 @@ structural breakage — bad extends, missing include, unknown macro — in every
 template at once, without standing up a database for it. Logic is covered by
 the route tests.
 """
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,6 +146,23 @@ def test_the_tailwind_exception_list_is_accurate():
     """Fails when the last Tailwind page is converted, so the list gets cleaned."""
     for name in STILL_ON_TAILWIND:
         assert (TEMPLATES / name).exists(), f"{name} is gone; drop it from the list"
-        assert "cdn.tailwindcss" in (TEMPLATES / name).read_text(), (
+        assert "generator.css" in (TEMPLATES / name).read_text(), (
             f"{name} no longer uses Tailwind — remove it from STILL_ON_TAILWIND"
         )
+
+
+@pytest.mark.parametrize("path", sorted(TEMPLATES.rglob("*.html")), ids=lambda p: p.name)
+def test_no_page_loads_anything_from_another_site(path):
+    """Orbix is self-hosted: every page must work with no internet."""
+    text = path.read_text()
+    assert re.findall(r'<(?:script|link|img|iframe)[^>]+(?:src|href)="(?:https?:)?//[^"]+', text) == []
+
+
+def test_every_icon_is_in_the_shipped_font():
+    """The icon font holds only the icons listed in generator.css."""
+    css = (TEMPLATES.parent / "static" / "generator.css").read_text()
+    shipped = set(re.search(r"icon_names=([a-z_,]+) ", css)[1].split(","))
+    page = (TEMPLATES / "generator/index.html").read_text() + (TEMPLATES / "_toast.html").read_text()
+    used = set(re.findall(r"material-symbols-outlined[^>]*>\s*([a-z_]+)\s*<", page))
+    used |= set(re.findall(r"icon\w*\.textContent\s*=\s*'([a-z_]+)'", page))
+    assert used and used <= shipped

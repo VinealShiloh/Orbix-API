@@ -48,7 +48,7 @@ class PostgreSQLDriver(SQLDriver):
 
     def get_schemas(self, host, port, database, username, password):
         from app.core.engine import get_user_database_engine
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         from sqlalchemy import text
         with engine.connect() as conn:
             rows = conn.execute(text("""
@@ -61,9 +61,10 @@ class PostgreSQLDriver(SQLDriver):
     def get_tables(self, host, port, database, username, password, schema):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         tables = []
         with engine.connect() as conn:
+            count = self.row_counter(conn)
             # Fetch base tables and views from information_schema
             result = conn.execute(
                 text("""
@@ -77,14 +78,7 @@ class PostgreSQLDriver(SQLDriver):
                 table_name = row[0]
                 table_type = row[1]
                 object_type = "table" if table_type == "BASE TABLE" else "view"
-                row_count = None
-                try:
-                    count_result = conn.execute(
-                        text(f'SELECT COUNT(*) FROM "{schema}"."{table_name}"')
-                    ).fetchone()
-                    row_count = count_result[0] if count_result else 0
-                except Exception:
-                    pass
+                row_count = count(schema, table_name)
                 tables.append({"table_name": table_name, "row_count": row_count, "object_type": object_type})
 
             # Fetch materialized views (not in information_schema)
@@ -98,21 +92,33 @@ class PostgreSQLDriver(SQLDriver):
             ).fetchall()
             for row in mat_views:
                 table_name = row[0]
-                row_count = None
-                try:
-                    count_result = conn.execute(
-                        text(f'SELECT COUNT(*) FROM "{schema}"."{table_name}"')
-                    ).fetchone()
-                    row_count = count_result[0] if count_result else 0
-                except Exception:
-                    pass
+                row_count = count(schema, table_name)
                 tables.append({"table_name": table_name, "row_count": row_count, "object_type": "materialized_view"})
         return tables
+
+    def get_primary_key(self, engine, schema, table):
+        # information_schema hides constraints from a login that can only SELECT,
+        # which is the login we ask people to use. pg_index does not.
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT a.attname
+                    FROM pg_index i
+                    JOIN pg_class c ON c.oid = i.indrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+                    WHERE i.indisprimary AND n.nspname = :schema AND c.relname = :table
+                    ORDER BY array_position(CAST(i.indkey AS int2[]), a.attnum)
+                """),
+                {"schema": schema, "table": table},
+            ).fetchall()
+        return [r[0] for r in rows]
 
     def get_columns(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 columns_result = conn.execute(
@@ -128,20 +134,7 @@ class PostgreSQLDriver(SQLDriver):
                     {"name": r[0], "type": r[1], "nullable": r[2] == "YES", "default": r[3]}
                     for r in columns_result
                 ]
-                pk_result = conn.execute(
-                    text("""
-                        SELECT kcu.column_name
-                        FROM information_schema.table_constraints tc
-                        JOIN information_schema.key_column_usage kcu
-                            ON tc.constraint_name = kcu.constraint_name
-                            AND tc.table_schema = kcu.table_schema
-                        WHERE tc.constraint_type = 'PRIMARY KEY'
-                        AND tc.table_schema = :schema AND tc.table_name = :table
-                        ORDER BY kcu.ordinal_position
-                    """),
-                    {"schema": schema, "table": table}
-                ).fetchall()
-                primary_key = [r[0] for r in pk_result]
+                primary_key = self.get_primary_key(engine, schema, table)
                 try:
                     count_result = conn.execute(
                         text(f'SELECT COUNT(*) FROM "{schema}"."{table}"')
@@ -176,7 +169,7 @@ class PostgreSQLDriver(SQLDriver):
     def get_indexes(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -204,7 +197,7 @@ class PostgreSQLDriver(SQLDriver):
     def get_foreign_keys(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 result = conn.execute(text("""
@@ -236,7 +229,7 @@ class PostgreSQLDriver(SQLDriver):
     def get_table_size(self, host, port, database, username, password, schema, table):
         from app.core.engine import get_user_database_engine
         from sqlalchemy import text
-        engine = get_user_database_engine(host, port, database, username, password, db_type="postgresql")
+        engine = get_user_database_engine(host, port, database, username, password, db_type=self.db_type)
         try:
             with engine.connect() as conn:
                 size = conn.execute(

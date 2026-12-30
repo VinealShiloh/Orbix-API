@@ -109,7 +109,8 @@ def _drop_client(reason: str) -> None:
 
 # ── Snapshot helpers ──────────────────────────────────────────────────────────
 def _snap_key(api_id: int) -> str:
-    return f"orbix:snapshot:{api_id}"
+    # "2": earlier snapshots could be silently cut short. They expire unread.
+    return f"orbix:snapshot2:{api_id}"
 
 
 def _meta_key(api_id: int) -> str:

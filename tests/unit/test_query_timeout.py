@@ -28,7 +28,9 @@ def test_every_dialect_defines_a_timeout(db_type):
     "db_type,expected",
     [
         ("postgresql", {"options": "-c statement_timeout=30000"}),   # ms
-        ("mysql", {"init_command": "SET SESSION max_execution_time=30000"}),  # ms
+        # MySQL in ms, MariaDB in seconds; each skips the other's comment
+        ("mysql", {"init_command": "SET @orbix = 1 /*!50708 , SESSION max_execution_time = 30000 */ "
+                                   "/*M!100100 , SESSION max_statement_time = 30 */"}),
         ("sqlserver", {"timeout": 30}),                              # seconds
         ("clickhouse", {"max_execution_time": 30}),                  # seconds
     ],

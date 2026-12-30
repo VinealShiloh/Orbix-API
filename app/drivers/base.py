@@ -6,6 +6,7 @@ OrbixAPI - Database Driver Base Classes
 Abstract interfaces for all database drivers
 """
 
+import time
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -92,6 +93,7 @@ class BaseDriver(ABC):
         "SELECT", "USAGE", "CONNECT", "TEMPORARY", "TEMP", "EXECUTE",
         "SHOW", "SHOW DATABASES", "SHOW VIEW", "PROCESS", "REPLICATION CLIENT",
         "VIEW DEFINITION", "VIEW ANY DEFINITION",
+        "VIEW ANY COLUMN ENCRYPTION KEY DEFINITION", "VIEW ANY COLUMN MASTER KEY DEFINITION",
     })
 
     @classmethod
@@ -191,6 +193,37 @@ class SQLDriver(BaseDriver):
     def needs_order_for_pagination(self) -> bool:
         return False
 
+    def row_counter(self, conn, seconds: float = 10):
+        """
+        A function (schema, table) that counts rows, or returns None if it can't.
+        Counts are a nicety: past `seconds` in all it stops counting, so that slow
+        views do not keep a list of tables waiting.
+        """
+        from sqlalchemy import text
+        started = time.monotonic()
+
+        def count(schema, table):
+            if time.monotonic() - started > seconds:
+                return None
+            try:
+                return conn.execute(text(f"SELECT COUNT(*) FROM {self.qualified_table(schema, table)}")).scalar()
+            except Exception:
+                conn.rollback()   # or Postgres refuses every later query
+                return None
+
+        return count
+
+    def value_checker(self, engine, schema: str, table: str):
+        """
+        A function (column, value) that returns the value to compare with, or
+        raises ValueError. None where the database refuses a bad value itself.
+        """
+        return None
+
+    def decoders(self, result) -> Dict[int, Any]:
+        """{column position: function} for values the database driver leaves raw."""
+        return {}
+
     def timeout_connect_args(self, seconds: int) -> Dict[str, Any]:
         """
         SQLAlchemy `connect_args` that make the server cancel any statement
@@ -227,6 +260,7 @@ class SQLDriver(BaseDriver):
                     JOIN information_schema.key_column_usage kcu
                         ON tc.constraint_name = kcu.constraint_name
                         AND tc.table_schema = kcu.table_schema
+                        AND tc.table_name = kcu.table_name
                     WHERE tc.constraint_type = 'PRIMARY KEY'
                     AND tc.table_schema = :schema
                     AND tc.table_name = :table

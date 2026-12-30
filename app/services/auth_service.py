@@ -155,6 +155,13 @@ class AuthService:
             }
     
     @staticmethod
+    def is_locked_out(email_or_username: str) -> bool:
+        """True once this identifier has failed too often, account or not."""
+        return pg_count_recent_attempts(
+            _ACCOUNT_LOCKOUT_BUCKET, email_or_username.lower(), _ACCOUNT_LOCKOUT_WINDOW
+        ) >= _ACCOUNT_LOCKOUT_LIMIT
+
+    @staticmethod
     def authenticate_user(email_or_username: str, password: str) -> Optional[Dict]:
         """
         Authenticate user with email/username and password
@@ -174,11 +181,9 @@ class AuthService:
         # short-circuit. We still run bcrypt against the sentinel so the
         # response time matches the "wrong password" path — otherwise a
         # locked vs. unlocked account would be distinguishable by timing.
-        # The route returns the same unified "invalid email/username or
-        # password" error, so the lockout is invisible to the caller.
-        if pg_count_recent_attempts(
-            _ACCOUNT_LOCKOUT_BUCKET, identifier_key, _ACCOUNT_LOCKOUT_WINDOW
-        ) >= _ACCOUNT_LOCKOUT_LIMIT:
+        # The login page says so. That reveals nothing about who has an
+        # account: any identifier locks after the same number of failures.
+        if AuthService.is_locked_out(identifier_key):
             verify_password(password, _TIMING_SAFE_DUMMY_HASH)
             return None
 
@@ -592,6 +597,12 @@ class AuthService:
         return "".join(code.split()).replace("-", "").upper()
 
     @staticmethod
+    def _clear_lockout(email: str, username: str) -> None:
+        """Whoever just proved the account is theirs can log in straight away."""
+        for who in (email, username):
+            pg_clear_attempts(_ACCOUNT_LOCKOUT_BUCKET, who.strip().lower())
+
+    @staticmethod
     def redeem_recovery_code(email: str, code: str, new_password: str) -> tuple[bool, Optional[str], Optional[str]]:
         """
         Spend a recovery code to set a new password.
@@ -614,7 +625,7 @@ class AuthService:
         with engine.begin() as conn:
             row = conn.execute(
                 text("""
-                    SELECT id, recovery_code_hash FROM users
+                    SELECT id, recovery_code_hash, username FROM users
                     WHERE email = :email AND deleted_at IS NULL AND is_active = true
                 """),
                 {"email": email.strip().lower()},
@@ -644,6 +655,7 @@ class AuthService:
             # A reset is exactly the case where any existing session is suspect.
             AuthService._end_all_sessions(conn, row[0])
 
+        AuthService._clear_lockout(email, row[2])
         return True, None, replacement
 
     @staticmethod
@@ -659,7 +671,7 @@ class AuthService:
         engine = get_platform_engine()
         with engine.begin() as conn:
             row = conn.execute(
-                text("SELECT id FROM users WHERE email = :email AND deleted_at IS NULL"),
+                text("SELECT id, username FROM users WHERE email = :email AND deleted_at IS NULL"),
                 {"email": email.strip().lower()},
             ).fetchone()
             if not row:
@@ -681,4 +693,6 @@ class AuthService:
                  "uid": row[0]},
             )
             AuthService._end_all_sessions(conn, row[0])
+
+        AuthService._clear_lockout(email, row[1])
         return True, None, replacement
