@@ -625,6 +625,12 @@ def check_agent_access(session: requests.Session, unticked_id: int) -> None:
     if [s["source_id"] for s in json.loads(r.json()["result"]["content"][0]["text"])] != [demo_id]:
         _fail(f"the ready-made agent reached the wrong databases: {r.text[:200]}")
     _ok("a ready-made agent knows its database and can reach no other")
+    for app, sign in (("codex", "[mcp_servers.demo-agent]"), ("other", "Copy instructions")):
+        r = session.post(f"{BASE}/agents/ready-made", timeout=60, data={
+            "name": "Demo agent", "connection_id": demo_id, "expires_days": 7, "app": app})
+        if not r.ok or sign not in r.text or "public.customers" not in r.text:
+            _fail(f"the ready-made agent for {app} returned {r.status_code} or is incomplete")
+    _ok("a ready-made agent can also be made for Codex and for other AI apps")
     session.post(f"{BASE}/agents/{key_id}/revoke", timeout=30)
     codes = {rpc("tools/list", {}).status_code for _ in range(8)}      # both workers
     if codes != {401}:

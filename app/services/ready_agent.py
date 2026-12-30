@@ -2,11 +2,14 @@
 # Copyright © 2026 Vineal Shiloh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-A ready-made agent: one file that knows one database and carries its own key.
+A ready-made agent: one file that knows one database.
 
-The file is a Claude Code agent (https://code.claude.com/docs/en/sub-agents).
-Orbix writes it and runs no AI. The agent may call Orbix's six tools and
-nothing else, so text it reads in a row cannot make it touch the computer.
+For Claude Code it is an agent (https://code.claude.com/docs/en/sub-agents),
+for Codex a profile, because a Codex agent file cannot hold a connection. Both
+carry the key and have no shell, so text in a row cannot make the agent run
+anything. Claude's gets Orbix's tools alone. Codex's can still ask the person
+to approve a file edit, and keeps any MCP servers in their own config.toml.
+Any other app gets the instructions alone. Orbix runs no AI.
 """
 import json
 import logging
@@ -27,10 +30,13 @@ log = logging.getLogger(__name__)
 DESCRIBED_TABLES = 30
 NAMED_TABLES = 200
 
+APPS = {"claude": "Claude Code", "codex": "Codex", "other": "Another AI app"}
+
 
 def _plain(value: Any) -> str:
     """A database's own name for something, unable to break out of its line."""
-    return " ".join(str(value).replace("`", "'").split())[:200]
+    text = " ".join(str(value).replace("`", "'").split())
+    return "".join(c for c in text if c.isprintable())[:200]
 
 
 def slug(name: str) -> str:
@@ -54,9 +60,7 @@ def _describe(user_id: int, source_id: int) -> str:
     return "\n".join(lines) or "- No tables yet. Call list_tables to look again."
 
 
-def _file(name: str, conn: Dict[str, Any], tables: str, key: str, mcp_url: str) -> str:
-    id_ = slug(name)
-    db = _plain(conn["connection_name"])
+def _claude_file(id_: str, db: str, instructions: str, key: str, mcp_url: str) -> str:
     server = {id_: {"type": "http", "url": mcp_url,
                     "headers": {"Authorization": f"Bearer {key}"}}}
     # json.dumps gives valid YAML, whatever characters the names hold.
@@ -67,7 +71,32 @@ tools: {json.dumps(f"mcp__{id_}__*")}
 mcpServers: {json.dumps([server])}
 ---
 
-You answer questions about one database, "{db}" ({_plain(conn["db_type_name"])}), through Orbix.
+{instructions}"""
+
+
+def _codex_file(id_: str, instructions: str, key: str, mcp_url: str) -> str:
+    # A TOML string that runs over many lines: only these two need escaping.
+    text = instructions.replace("\\", "\\\\").replace('"', '\\"')
+    return f"""# A Codex profile, made by Orbix. It holds a key, so treat it like a password.
+developer_instructions = \"\"\"
+{text}\"\"\"
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[features]
+shell_tool = false
+view_image = false
+apps = false
+plugins = false
+
+[mcp_servers.{id_}]
+url = {json.dumps(mcp_url)}
+http_headers = {{ Authorization = {json.dumps(f"Bearer {key}")} }}
+"""
+
+
+def _instructions(conn: Dict[str, Any], tables: str) -> str:
+    return f"""You answer questions about one database, "{_plain(conn["connection_name"])}" ({_plain(conn["db_type_name"])}), through Orbix.
 Its source_id is {conn["id"]}. You can read it. You cannot change it, run SQL or create API keys.
 
 ## How to answer
@@ -92,11 +121,14 @@ Its source_id is {conn["id"]}. You can read it. You cannot change it, run SQL or
 """
 
 
-def create(user_id: int, name: str, source_id: int, expires_days: int, mcp_url: str) -> Dict[str, str]:
+def create(user_id: int, name: str, source_id: int, expires_days: int, mcp_url: str,
+           app: str = "claude") -> Dict[str, str]:
     """Make the key and the file. This is the only time either exists in full."""
     conn = ConnectionService.get_connection_by_id(source_id, user_id)
     if not conn or not conn["is_active"]:
         raise ValueError("Choose one of your databases.")
+    if app not in APPS:
+        raise ValueError("Choose which AI you use.")
     name = (name or "").strip()[:100] or f'{conn["connection_name"]} agent'[:100]
     try:
         tables = _describe(user_id, source_id)      # first, so a failure leaves no key behind
@@ -105,4 +137,12 @@ def create(user_id: int, name: str, source_id: int, expires_days: int, mcp_url: 
         raise ValueError("Orbix could not read that database. Test it on the Databases page, "
                          "then try again.")
     key = AgentService.create_key(user_id, name, [source_id], expires_days)
-    return {"id": slug(name), "file": _file(name, conn, tables, key, mcp_url)}
+    id_, text = slug(name), _instructions(conn, tables)
+    agent = {"id": id_, "app": app, "key": key, "file": text}
+    if app == "claude":
+        agent |= {"file": _claude_file(id_, _plain(conn["connection_name"]), text, key, mcp_url),
+                  "filename": f"{id_}.md", "folder": ".claude/agents", "start": f"claude --agent {id_}"}
+    elif app == "codex":
+        agent |= {"file": _codex_file(id_, text, key, mcp_url),
+                  "filename": f"{id_}.config.toml", "folder": ".codex", "start": f"codex --profile {id_}"}
+    return agent

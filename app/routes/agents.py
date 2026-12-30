@@ -32,6 +32,7 @@ def _page(request: Request, user: dict, status_code: int = 200, **extra):
             "activity": activity,
             "connections": connections,
             "expiry_choices": EXPIRY_CHOICES, "max_rows": MAX_ROWS,
+            "apps": ready_agent.APPS,
             **extra,
         },
         status_code=status_code,
@@ -72,6 +73,7 @@ def create_ready_made_agent(
     name: str = Form(""),
     connection_id: int = Form(0),
     expires_days: int = Form(30),
+    app: str = Form("claude"),
 ):
     try:
         user = require_auth(request)
@@ -79,9 +81,9 @@ def create_ready_made_agent(
         return RedirectResponse(url="/auth/login", status_code=302)
     mcp_url = f"{request.url.scheme}://{request.url.netloc}/mcp"
     try:
-        agent = ready_agent.create(user["id"], name, connection_id, expires_days, mcp_url)
+        agent = ready_agent.create(user["id"], name, connection_id, expires_days, mcp_url, app)
     except ValueError as e:
-        return _page(request, user, 400, ready_error=str(e), chosen=str(connection_id))
+        return _page(request, user, 400, ready_error=str(e), chosen=str(connection_id), chosen_app=app)
     return _page(request, user, ready=agent)
 
 
