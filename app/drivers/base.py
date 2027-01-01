@@ -224,6 +224,15 @@ class SQLDriver(BaseDriver):
         """{column position: function} for values the database driver leaves raw."""
         return {}
 
+    def aggregate(self, function: str, column: str, kind: str) -> str:
+        """One calculation over a quoted column. `kind` is the column's type, lower case."""
+        return f"{function.upper()}({column})"
+
+    @abstractmethod
+    def date_prefix(self, column: str, length: int) -> str:
+        """The first `length` characters of a date as YYYY-MM-DD: 4 year, 7 month, 10 day."""
+        ...
+
     def timeout_connect_args(self, seconds: int) -> Dict[str, Any]:
         """
         SQLAlchemy `connect_args` that make the server cancel any statement

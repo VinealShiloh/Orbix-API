@@ -157,6 +157,15 @@ class SQLServerDriver(SQLDriver):
             return f"OUTPUT {col_list}"
         return "OUTPUT INSERTED.*"
 
+    def aggregate(self, function, column, kind):
+        # On whole numbers AVG drops the fraction and SUM overflows at 2 billion.
+        if function in ("sum", "avg") and kind.endswith("int"):
+            column = f"CAST({column} AS decimal(38, {6 if function == 'avg' else 0}))"
+        return f"{function.upper()}({column})"
+
+    def date_prefix(self, column, length):
+        return f"CONVERT(char({length}), {column}, 126)"
+
     def build_pagination(self, limit, offset):
         return "OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY"
 

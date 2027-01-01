@@ -146,6 +146,14 @@ class ClickHouseDriver(SQLDriver):
         # ClickHouse does not support RETURNING
         return ""
 
+    def aggregate(self, function, column, kind):
+        if function in ("sum", "avg") and "int" in kind:
+            column = f"toInt256({column})"       # a 64-bit sum wraps round to a negative number
+        return f"{function}OrNull({column})"     # plain min and sum answer 0 when no row matches
+
+    def date_prefix(self, column, length):
+        return f"substring(toString({column}), 1, {length})"
+
     def build_pagination(self, limit, offset):
         return "LIMIT :limit OFFSET :offset"
 

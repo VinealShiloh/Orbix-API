@@ -78,10 +78,10 @@ def call(name, **args):
     return r["isError"], r["content"][0]["text"]
 
 
-def test_the_tool_list_is_exactly_the_six_that_were_agreed():
+def test_the_tool_list_is_exactly_the_seven_that_were_agreed():
     """Adding a power to agents must be a decision, so it has to break a test."""
     assert set(agent_tools.TOOLS) == {"list_data_sources", "list_tables", "list_columns",
-                                      "list_apis", "create_api", "fetch_rows"}
+                                      "list_apis", "create_api", "fetch_rows", "get_totals"}
 
 
 # ── The boundary ─────────────────────────────────────────────────────────────
@@ -108,6 +108,7 @@ def test_an_unticked_database_looks_exactly_like_one_that_does_not_exist(world, 
 def test_an_api_outside_the_ticked_databases_cannot_be_read(world, monkeypatch, path):
     monkeypatch.setattr(agent_tools, "serve_get", lambda *a: pytest.fail("reached the database"))
     assert call("fetch_rows", path=path) == call("fetch_rows", path="/api/nope")
+    assert call("get_totals", path=path, calculate=["count(*)"]) == call("fetch_rows", path="/api/nope")
 
 
 def test_no_tool_reveals_a_connection_password_or_host(world):
@@ -199,7 +200,7 @@ def test_handshake_and_discovery(world):
     assert r["protocolVersion"] == "2025-06-18"
     assert rpc("initialize", {"protocolVersion": "1999-01-01"}).json()["result"]["protocolVersion"] == mcp_route.VERSIONS[0]
     assert rpc("server/discover").json()["error"]["code"] == -32601   # newer clients fall back on this
-    assert len(rpc("tools/list").json()["result"]["tools"]) == 6
+    assert len(rpc("tools/list").json()["result"]["tools"]) == 7
     note = client.post("/mcp", headers={"Authorization": "Bearer good"},
                        json={"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert note.status_code == 202

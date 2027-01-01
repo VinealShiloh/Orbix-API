@@ -734,6 +734,18 @@ def _blame_request(exc: DBAPIError, engine, fq_table: str, columns: set, has_val
     return None
 
 
+def explain_failure(e: Exception, query_started, engine, fq_table: str, columns: set, has_values: bool):
+    """(status, message) for a query that failed, or None if it is ours to answer for."""
+    if not query_started or not isinstance(e, DBAPIError):
+        return None
+    limit_s = settings.query_timeout_seconds
+    # Every database words its timeout differently; the clock does not.
+    if limit_s and time.monotonic() - query_started >= limit_s * 0.95:
+        return 504, f"The database took longer than {limit_s} seconds"
+    reason = _blame_request(e, engine, fq_table, columns, has_values)
+    return (400, reason) if reason else None
+
+
 def serve_get(request: Request, api: dict, record_id, key_id, t0: float):
     """
     Read from a resolved API. The caller has ALREADY authorised the request:
@@ -865,14 +877,10 @@ def serve_get(request: Request, api: dict, record_id, key_id, t0: float):
     except _BadRequest as e:
         return fail(400, str(e))
     except Exception as e:
-        if query_started is not None and isinstance(e, DBAPIError):
-            limit_s = settings.query_timeout_seconds
-            # Every database words its timeout differently; the clock does not.
-            if limit_s and time.monotonic() - query_started >= limit_s * 0.95:
-                return fail(504, f"The database took longer than {limit_s} seconds", detail=str(e))
-            reason = _blame_request(e, engine, fq_table, used_columns, has_values)
-            if reason:
-                return fail(400, reason)
+        # engine and fq_table exist only once a query has started.
+        known = query_started and explain_failure(e, query_started, engine, fq_table, used_columns, has_values)
+        if known:
+            return fail(*known, detail=str(e) if known[0] == 504 else None)
         return fail(500, "An internal error occurred", detail=str(e))
 
 

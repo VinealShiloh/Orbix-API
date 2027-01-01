@@ -186,6 +186,9 @@ class MySQLDriver(SQLDriver):
     def returning_clause(self, columns):
         return ""
 
+    def date_prefix(self, column, length):
+        return f"LEFT(CAST({column} AS CHAR), {length})"
+
     def build_pagination(self, limit, offset):
         return "LIMIT :limit OFFSET :offset"
 

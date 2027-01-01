@@ -160,6 +160,9 @@ class PostgreSQLDriver(SQLDriver):
             return "RETURNING " + ", ".join(self.quote(c) for c in columns)
         return "RETURNING *"
 
+    def date_prefix(self, column, length):
+        return f"to_char({column}, '{'YYYY-MM-DD'[:length]}')"
+
     def build_pagination(self, limit, offset):
         return "LIMIT :limit OFFSET :offset"
 

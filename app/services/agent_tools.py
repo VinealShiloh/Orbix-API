@@ -2,7 +2,7 @@
 # Copyright © 2026 Vineal Shiloh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-The six things an agent can do. This file is the complete list.
+The seven things an agent can do. This file is the complete list.
 
 Every tool that names a database goes through _connection(), and every tool
 that names an API goes through _api(). Those two functions are the boundary:
@@ -10,20 +10,29 @@ they refuse anything outside the databases the person ticked, with the same
 message as something that does not exist, so an agent cannot tell which.
 """
 import json
+import logging
 import re
 import time
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from starlette.requests import Request
 
-from app.drivers import get_driver
-from app.routes.api_proxy import _RESERVED_PARAMS, _is_safe_identifier, serve_get
+from app.drivers import get_driver, get_sql_driver
+from app.routes.api_proxy import (
+    _RESERVED_PARAMS, _build_where, _get_engine, _is_safe_identifier, _log_request,
+    _parse_filter_param, _serialize_value, explain_failure, serve_get,
+)
 from app.services.api_service import APIService
 from app.services.connection_service import ConnectionService
 
 MAX_ROWS = 200
+
+log = logging.getLogger(__name__)
 
 
 class ToolError(Exception):
@@ -64,6 +73,23 @@ class FetchArgs(_Args):
     order_by: Optional[str] = Field(default=None, description="Column name; prefix - for descending.")
     limit: int = Field(default=50, ge=1, le=MAX_ROWS)
     offset: int = Field(default=0, ge=0)
+
+
+class TotalsArgs(_Args):
+    path: str = Field(description="The API path, from list_apis or create_api.")
+    calculate: List[str] = Field(
+        min_length=1, max_length=10,
+        description='What to work out: "count(*)", "count_distinct(column)", "sum(column)", '
+                    '"avg(column)", "min(column)", "max(column)".')
+    group_by: List[str] = Field(
+        default_factory=list, max_length=3,
+        description="Columns to split the answer by. For a date, add __year, __month or __day. "
+                    'Example: ["country", "ordered_at__month"]')
+    filters: Dict[str, str] = Field(default_factory=dict, description="As in fetch_rows.")
+    order_by: Optional[str] = Field(
+        default=None, description='One of the calculations or groups; prefix - for largest first. '
+                                  'Example: "-sum(amount)"')
+    limit: int = Field(default=100, ge=1, le=MAX_ROWS, description="The most groups to return.")
 
 
 # ── The boundary ─────────────────────────────────────────────────────────────
@@ -168,6 +194,14 @@ def create_api(agent: dict, args: CreateArgs) -> Any:
                     "which only the owner can create in Orbix."}
 
 
+def _agent_request(api: dict, query: dict) -> Request:
+    return Request({
+        "type": "http", "method": "GET", "path": api["base_path"],
+        "query_string": urlencode(query).encode(), "headers": [(b"user-agent", b"orbix-agent")],
+        "client": None, "server": None, "scheme": "http",
+    })
+
+
 def fetch_rows(agent: dict, args: FetchArgs) -> Any:
     api = _api(agent, args.path)
     reserved = [k for k in args.filters if k in _RESERVED_PARAMS]
@@ -179,16 +213,114 @@ def fetch_rows(agent: dict, args: FetchArgs) -> Any:
 
     # Same code path as a REST call, so filters, column limits, snapshots and
     # request logging cannot drift between the two.
-    request = Request({
-        "type": "http", "method": "GET", "path": api["base_path"],
-        "query_string": urlencode(query).encode(), "headers": [(b"user-agent", b"orbix-agent")],
-        "client": None, "server": None, "scheme": "http",
-    })
-    response = serve_get(request, api, None, None, time.time())
+    response = serve_get(_agent_request(api, query), api, None, None, time.time())
     body = json.loads(response.body)
     if response.status_code != 200:
         raise ToolError(body.get("error", "The request failed."))
     return body
+
+
+_CALCULATION = re.compile(r"(count|count_distinct|sum|avg|min|max)\((\*|[A-Za-z_][A-Za-z0-9_]*)\)")
+_DATE_PARTS = {"__year": 4, "__month": 7, "__day": 10}
+# Databases disagree about adding up text: MySQL answers 0. So types are checked here.
+_NUMBER = re.compile(r"(nullable\(|lowcardinality\()*"
+                     r"(u?int\d*|integer|(tiny|small|medium|big)int|numeric|decimal|real|double|float|(small)?money)"
+                     r"(?![a-z])")
+_DATE = re.compile(r"(nullable\(|lowcardinality\()*(date|timestamp|smalldatetime)")
+
+
+def _whole(value):
+    """A sum of whole numbers can arrive as a decimal. Keep every digit of it."""
+    if isinstance(value, Decimal) and value.is_finite() and value == value.to_integral_value():
+        return int(value)
+    return _serialize_value(value)
+
+
+def get_totals(agent: dict, args: TotalsArgs) -> Any:
+    api, started = _api(agent, args.path), time.time()
+    driver = get_sql_driver(api["db_type"])
+    table = driver.qualified_table(api["schema_name"], api["table_name"])
+    engine = _get_engine(api)
+    with engine.connect() as conn:      # empty for a Postgres materialized view
+        kinds = {name: str(kind).lower() for name, kind in conn.execute(text(
+            "SELECT column_name, data_type FROM information_schema.columns "
+            "WHERE table_schema = :schema AND table_name = :table"),
+            {"schema": api["schema_name"], "table": api["table_name"]})}
+
+    used = set()
+
+    def column(name: str) -> str:
+        allowed = api["allowed_columns"] or kinds
+        if not _is_safe_identifier(name) or (allowed and name not in allowed):
+            raise ToolError(f"This API has no column {name}. Call list_apis.")
+        used.add(name)
+        return driver.quote(name)
+
+    def need(kind: re.Pattern, name: str, what: str) -> None:
+        if name in kinds and not kind.match(kinds[name]):
+            raise ToolError(f"{name} is not a {what}: its type is {kinds[name]}.")
+
+    groups: Dict[str, str] = {}
+    for raw in args.group_by:
+        part = next((p for p in _DATE_PARTS if raw.endswith(p)), None) if raw not in kinds else None
+        name = raw[:-len(part)] if part else raw
+        groups[raw] = column(name)
+        if part:
+            need(_DATE, name, "date")
+            groups[raw] = driver.date_prefix(groups[raw], _DATE_PARTS[part])
+
+    answers = dict(groups)
+    for raw in args.calculate:
+        found = _CALCULATION.fullmatch(raw)
+        function, name = found.groups() if found else (None, None)
+        if not found or (name == "*" and function != "count"):
+            raise ToolError(f"Cannot calculate {raw}. Use count(*), count_distinct(column), "
+                            "sum(column), avg(column), min(column) or max(column).")
+        if function in ("sum", "avg"):
+            need(_NUMBER, name, "number")
+        if name == "*":
+            answers[raw] = "COUNT(*)"
+        elif function.startswith("count"):
+            answers[raw] = f"COUNT({'DISTINCT ' if function == 'count_distinct' else ''}{column(name)})"
+        else:
+            answers[raw] = driver.aggregate(function, column(name), kinds.get(name, ""))
+
+    wanted = (args.order_by or "").removeprefix("-")
+    if wanted and wanted not in answers:
+        raise ToolError(f"Cannot sort by {wanted}. Use one of: {', '.join(answers)}.")
+
+    where, bind, error = _build_where(
+        driver.quote, args.filters, api["db_type"], allowed_columns=api["allowed_columns"],
+        check_value=driver.value_checker(engine, api["schema_name"], api["table_name"]) if args.filters else None)
+    if error:
+        raise ToolError(error)
+    used |= {_parse_filter_param(k)[0] for k in args.filters}
+
+    sql = f"SELECT {', '.join(answers.values())} FROM {table}{where}"
+    if groups:
+        order = [f"{answers[wanted]} {'DESC' if args.order_by.startswith('-') else 'ASC'}"] if wanted else []
+        order += [g for name, g in groups.items() if name != wanted]
+        sql += (f" GROUP BY {', '.join(groups.values())} ORDER BY {', '.join(order)} "
+                + driver.build_pagination(args.limit + 1, 0))
+        bind = {**bind, "limit": args.limit + 1, "offset": 0}     # one extra shows there are more
+
+    request = _agent_request(api, {**args.filters, "calculate": ",".join(args.calculate)})
+    query_started = None
+    try:
+        with engine.connect() as conn:
+            query_started = time.monotonic()
+            rows = conn.execute(text(sql), bind).fetchall()
+    except Exception as e:
+        status, reason = explain_failure(e, query_started, engine, table, used, bool(args.filters)) or (500, None)
+        _log_request(request, api, "GET", status, started, error_message=reason or type(e).__name__)
+        if not reason and not (query_started and isinstance(e, DBAPIError)):
+            raise
+        log.warning("get_totals refused by the database: %s", type(e).__name__)
+        raise ToolError(reason or "The database could not calculate that. Check the column types "
+                                  "with list_columns.")
+    _log_request(request, api, "GET", 200, started)
+    return {"data": [dict(zip(answers, map(_whole, r))) for r in rows[:args.limit]],
+            "more_groups": len(rows) > args.limit}
 
 
 TOOLS = {
@@ -204,6 +336,9 @@ TOOLS = {
                    "Publish a read-only API over one table. It always requires an API key."),
     "fetch_rows": (fetch_rows, FetchArgs,
                    f"Read rows through an API, at most {MAX_ROWS} per call."),
+    "get_totals": (get_totals, TotalsArgs,
+                   "Count, add up, average, or find the lowest and highest, over every matching "
+                   "row. Use this, never fetch_rows, for a total."),
 }
 
 # What the activity log says a call was about. Filter values are left out: they

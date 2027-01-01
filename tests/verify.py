@@ -580,6 +580,17 @@ def check_agent_access(session: requests.Session, unticked_id: int) -> None:
         _fail(f"the agent fetched the wrong rows: {rows}")
     _ok("an agent lists tables, creates an API and fetches rows from it")
 
+    def totals(**args):
+        return must("get_totals", path=api["path"], calculate=["count(*)"], **args)["data"]
+    by_country = totals(group_by=["country"], order_by="-count(*)")
+    counts = [x["count(*)"] for x in by_country]
+    if (len(counts) < 2 or counts != sorted(counts, reverse=True)
+            or sum(counts) != must("fetch_rows", path=api["path"], limit=1)["meta"]["total"]):
+        _fail(f"the agent's totals do not match the table: {by_country}")
+    if not tool("get_totals", path=api["path"], calculate=["max(email)"])[0]:
+        _fail("the agent read a hidden column through a total")
+    _ok("an agent's totals cover the whole table and no hidden column")
+
     if requests.get(f"{BASE}{api['path']}", timeout=30).status_code != 401:
         _fail("an API made by an agent answers without a key")
     if requests.get(f"{BASE}{api['path']}", headers={"X-API-Key": key}, timeout=30).status_code != 401:
