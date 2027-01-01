@@ -68,10 +68,9 @@ ORBIX_ALLOW_PRIVATE_DB_HOSTS=true
 For a database on this computer, use `host.docker.internal` as the host, not
 `localhost`.
 
-**Is your SQL Server on another machine?** Turn on encryption on the SQL Server
-itself, or the rows travel to Orbix unencrypted. In SQL Server Configuration
-Manager, open **Protocols** for your server, then **Properties**, set **Force
-Encryption** to **Yes** and restart SQL Server. Azure SQL already does this.
+**Using SQL Server?** Orbix always encrypts the connection, and won't connect to a
+server that can't. It doesn't check the server's certificate, so on a network you
+don't trust, connect through a VPN.
 
 ## Your first AI agent
 

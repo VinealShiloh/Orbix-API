@@ -17,7 +17,9 @@ class SQLServerDriver(SQLDriver):
 
     def build_connection_url(self, host, port, database, username, password):
         from urllib.parse import quote_plus
-        return f"mssql+pymssql://{quote_plus(str(username))}:{quote_plus(str(password))}@{host}:{port}/{database}"
+        # Without this only the login is encrypted. pymssql before 2.4.3 ignores it.
+        return (f"mssql+pymssql://{quote_plus(str(username))}:{quote_plus(str(password))}"
+                f"@{host}:{port}/{database}?encryption=require")
 
     def timeout_connect_args(self, seconds: int) -> dict:
         """pymssql `timeout` is the per-query timeout in seconds."""
@@ -35,6 +37,9 @@ class SQLServerDriver(SQLDriver):
             engine.dispose()
             return True, "Connection successful"
         except Exception as e:
+            if "(20002," in str(e):      # reached, then refused before any login error
+                return False, ("Orbix reached the server but could not agree on an encrypted connection, "
+                               "which it requires. Update the SQL Server, or check its certificate.")
             return False, f"SQL Server connection failed: {str(e)}"
 
     def get_schemas(self, host, port, database, username, password):

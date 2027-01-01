@@ -26,7 +26,7 @@ PyMySQL>=1.1
 python-dotenv>=1.0
 python-multipart>=0.0.9
 pytz
-pymssql>=2.2
+pymssql>=2.4.3
 redis>=4.6,<8
 requests>=2.31
 sentry-sdk[fastapi]>=2,<3

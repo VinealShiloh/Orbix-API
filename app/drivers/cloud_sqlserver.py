@@ -6,9 +6,8 @@ OrbixAPI — Cloud SQL Server drivers
 
 Azure SQL requires encrypted connections. We use pyodbc (ODBC Driver 18) where
 it is installed, because it can insist on encryption and check the certificate.
-Our images do not have it, so there pymssql is used: the login is encrypted, and
-the rest because Azure's servers insist on it. pymssql 2.3.13 accepts
-encryption=require but does not enforce it.
+Our images do not have it, so there pymssql is used, as for any SQL Server: it
+insists on encryption but does not check the certificate.
 """
 
 from urllib.parse import quote_plus
@@ -34,10 +33,7 @@ class AzureSQLDriver(SQLServerDriver):
                 f"?driver={driver}&Encrypt=yes&TrustServerCertificate=no"
             )
         except ImportError:
-            return (
-                f"mssql+pymssql://{u}:{p}@{host}:{port}/{database}"
-                "?encryption=require"
-            )
+            return super().build_connection_url(host, port, database, username, password)
 
     def test_connection(self, host, port, database, username, password):
         try:

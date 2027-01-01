@@ -10,7 +10,9 @@ import ast
 import io
 import json
 import re
+import socket
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -196,3 +198,28 @@ def test_azure_requires_encryption_in_words_pymssql_knows(monkeypatch):
     """conn_properties is SQL that pymssql runs, not a place for connection options."""
     monkeypatch.setitem(sys.modules, "pyodbc", None)
     assert get_sql_driver("azure_sql").build_connection_url("h", 1433, "d", "u", "p").endswith("/d?encryption=require")
+
+
+def test_sql_server_gets_no_login_if_it_will_not_encrypt():
+    """A server, or someone in between, answers "encryption not supported"."""
+    received = []
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def answer():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(3)
+            received.append(conn.recv(4096)[0])
+            options = bytes([0, 0, 11, 0, 6, 1, 0, 17, 0, 1, 255]) + bytes([16, 0, 0, 0, 0, 0]) + b"\x02"
+            conn.sendall(bytes([4, 1, 0, 8 + len(options), 0, 0, 1, 0]) + options)
+            try:
+                received.extend(conn.recv(4096)[:1])
+            except OSError:
+                pass
+    thread = threading.Thread(target=answer)
+    thread.start()
+    ok, said = get_sql_driver("sqlserver").test_connection("127.0.0.1", server.getsockname()[1], "d", "u", "p")
+    thread.join(5)
+    server.close()
+    assert not ok and "encrypted connection" in said
+    assert received == [0x12]      # the greeting, and no login (0x10)
