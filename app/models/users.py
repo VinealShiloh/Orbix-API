@@ -168,9 +168,6 @@ class APIKey(Base):
     key_prefix = Column(String(20), nullable=False, index=True)
     name = Column(String(255))
     
-    # Scope
-    scopes = Column(ARRAY(Text))
-    
     # Rate limiting
     rate_limit_per_minute = Column(Integer, default=100)
     rate_limit_per_hour = Column(Integer, default=5000)

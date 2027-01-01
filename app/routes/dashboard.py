@@ -131,7 +131,7 @@ def dashboard(request: Request):
         }
 
     return templates.TemplateResponse(
-        "dashboard/index.html",
+        request, "dashboard/index.html",
         {
             "request": request,
             "user": user,

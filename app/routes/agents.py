@@ -25,7 +25,7 @@ def _page(request: Request, user: dict, status_code: int = 200, **extra):
     for a in activity:      # the log stores ids; a person knows databases by name
         a["target"] = re.sub(r"^source (\d+)", lambda m: names.get(m[1], m[0]), a["target"] or "")
     return templates.TemplateResponse(
-        "agents/index.html",
+        request, "agents/index.html",
         {
             "request": request, "user": user,
             "keys": AgentService.list_keys(user["id"]),

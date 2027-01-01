@@ -23,7 +23,7 @@ def api_keys_page(request: Request):
         keys = APIKeyService.list_keys(user["id"])
 
         return templates.TemplateResponse(
-            "api_keys/index.html",
+            request, "api_keys/index.html",
             {"request": request, "user": user, "keys": keys},
         )
 

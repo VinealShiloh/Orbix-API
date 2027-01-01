@@ -157,7 +157,7 @@ def list_connections(request: Request):
             sql_databases[key] = config
 
         return templates.TemplateResponse(
-            "connections/list.html",
+            request, "connections/list.html",
             {
                 "request": request,
                 "user": user,
@@ -187,7 +187,7 @@ def add_connection_page(request: Request):
 
         core_types, cloud_types = _build_db_type_groups()
         return templates.TemplateResponse(
-            "connections/add.html",
+            request, "connections/add.html",
             {
                 "request": request,
                 "user": user,
@@ -225,7 +225,7 @@ def add_connection(
         if not host_ok:
             core_types, cloud_types = _build_db_type_groups()
             return templates.TemplateResponse(
-                "connections/add.html",
+                request, "connections/add.html",
                 {"request": request, "user": user,
                  "db_types": {**core_types, **cloud_types},
                  "core_db_types": core_types, "cloud_db_types": cloud_types,
@@ -265,7 +265,7 @@ def add_connection(
             user = require_auth(request)
             db_types = ConnectionService.get_supported_databases()
             return templates.TemplateResponse(
-                "connections/add.html",
+                request, "connections/add.html",
                 {
                     "request": request,
                     "user": user,
@@ -369,7 +369,7 @@ def edit_connection_page(request: Request, connection_id: int):
             )
 
         return templates.TemplateResponse(
-            "connections/edit.html",
+            request, "connections/edit.html",
             {
                 "request": request,
                 "user": user,
@@ -405,7 +405,7 @@ def edit_connection(
         if not host_ok:
             connection = ConnectionService.get_connection_by_id(connection_id, user["id"])
             return templates.TemplateResponse(
-                "connections/edit.html",
+                request, "connections/edit.html",
                 {"request": request, "user": user, "connection": connection, "error": host_err},
                 status_code=400,
             )
@@ -435,7 +435,7 @@ def edit_connection(
             user = require_auth(request)
             connection = ConnectionService.get_connection_by_id(connection_id, user["id"])
             return templates.TemplateResponse(
-                "connections/edit.html",
+                request, "connections/edit.html",
                 {
                     "request": request,
                     "user": user,

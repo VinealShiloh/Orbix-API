@@ -141,7 +141,6 @@ CREATE TABLE api_keys (
     key_hash             VARCHAR(255) UNIQUE NOT NULL,
     key_prefix           VARCHAR(20)  NOT NULL,
     name                 VARCHAR(255),
-    scopes               TEXT[],
     rate_limit_per_minute INTEGER DEFAULT 100,
     rate_limit_per_hour   INTEGER DEFAULT 5000,
     expires_at           TIMESTAMP WITH TIME ZONE,

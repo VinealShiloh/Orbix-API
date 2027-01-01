@@ -246,7 +246,7 @@ def analytics_page(request: Request):
         refused_verbs = _get_refused_verbs(user["id"])
 
         return templates.TemplateResponse(
-            "analytics/index.html",
+            request, "analytics/index.html",
             {
                 "request":        request,
                 "user":           user,

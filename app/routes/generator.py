@@ -51,7 +51,7 @@ def generator_page(request: Request):
         table = request.query_params.get("table")
 
         return templates.TemplateResponse(
-            "generator/index.html",
+            request, "generator/index.html",
             {
                 "request": request,
                 "user": user,
@@ -306,7 +306,7 @@ def create_api(
         connections = ConnectionService.get_user_connections(user["id"])
         apis = APIService.get_user_apis(user["id"])
         return templates.TemplateResponse(
-            "generator/index.html",
+            request, "generator/index.html",
             {
                 "request": request,
                 "user": user,
@@ -337,7 +337,7 @@ def create_api(
         connections = ConnectionService.get_user_connections(user["id"])
         apis = APIService.get_user_apis(user["id"])
         return templates.TemplateResponse(
-            "generator/index.html",
+            request, "generator/index.html",
             {
                 "request": request,
                 "user": user,
@@ -371,7 +371,7 @@ def success_page(request: Request):
             return RedirectResponse(url="/generator", status_code=302)
         
         return templates.TemplateResponse(
-            "generator/success.html",
+            request, "generator/success.html",
             {
                 "request": request,
                 "user": user,

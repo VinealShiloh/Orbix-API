@@ -181,7 +181,7 @@ def admin_dashboard(request: Request, user=Depends(require_admin)):
         error_msg = "Dashboard stats temporarily unavailable — DB query failed. Check server logs."
 
     return templates.TemplateResponse(
-        "admin/index.html",
+        request, "admin/index.html",
         {"request": request, "user": user, "stats": stats, "error_msg": error_msg},
     )
 

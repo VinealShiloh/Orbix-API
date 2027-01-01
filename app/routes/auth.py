@@ -66,7 +66,7 @@ def login_page(request: Request):
     else:
         notice = None
     return templates.TemplateResponse(
-        "auth/login.html",
+        request, "auth/login.html",
         {"request": request, "notice": notice}
     )
 
@@ -82,7 +82,7 @@ def login(
     ip = _get_client_ip(request)
     if not pg_rate_limit("login", ip, _LOGIN_LIMIT, _LOGIN_WINDOW):
         return templates.TemplateResponse(
-            "auth/login.html",
+            request, "auth/login.html",
             {"request": request, "error": "Too many login attempts. Please wait 15 minutes.", "email": email},
             status_code=429,
         )
@@ -94,7 +94,7 @@ def login(
         if not user:
             locked = AuthService.is_locked_out(email)
             return templates.TemplateResponse(
-                "auth/login.html",
+                request, "auth/login.html",
                 {
                     "request": request,
                     "error": "Too many wrong passwords. Wait 15 minutes, or choose Forgot password "
@@ -136,7 +136,7 @@ def login(
     except Exception as e:
         print(f"[auth] login error for {email}: {type(e).__name__}: {e}")
         return templates.TemplateResponse(
-            "auth/login.html",
+            request, "auth/login.html",
             {"request": request, "error": "Something went wrong. Please try again.", "email": email},
             status_code=500,
         )
@@ -150,7 +150,7 @@ def _signup_closed(request: Request):
     attempts with different addresses are indistinguishable.
     """
     return templates.TemplateResponse(
-        "auth/signup_closed.html",
+        request, "auth/signup_closed.html",
         {"request": request},
         status_code=403,
     )
@@ -165,7 +165,7 @@ def signup_page(request: Request):
         return RedirectResponse(url="/dashboard", status_code=302)
     
     return templates.TemplateResponse(
-        "auth/signup.html",
+        request, "auth/signup.html",
         {"request": request}
     )
 
@@ -192,7 +192,7 @@ def signup(
     ip = _get_client_ip(request)
     if not pg_rate_limit("signup", ip, _SIGNUP_LIMIT, _SIGNUP_WINDOW):
         return templates.TemplateResponse(
-            "auth/signup.html",
+            request, "auth/signup.html",
             {
                 "request": request,
                 "error": "Too many accounts created from this IP. Please try again later.",
@@ -221,7 +221,7 @@ def signup(
         # Validate passwords match
         if password != confirm_password:
             return templates.TemplateResponse(
-                "auth/signup.html",
+                request, "auth/signup.html",
                 {
                     "request": request,
                     "error": "Passwords do not match",
@@ -236,7 +236,7 @@ def signup(
         is_valid, pw_error = validate_password_strength(password)
         if not is_valid:
             return templates.TemplateResponse(
-                "auth/signup.html",
+                request, "auth/signup.html",
                 {
                     "request": request,
                     "error": pw_error,
@@ -280,7 +280,7 @@ def signup(
         # user back in locked them out instead. The code is the only way back
         # without shell access, and it is never shown again.
         return templates.TemplateResponse(
-            "auth/recovery_code.html",
+            request, "auth/recovery_code.html",
             {
                 "request": request,
                 "email": user["email"],
@@ -314,7 +314,7 @@ def signup(
         # are auto-suffixed in create_user) or other validation errors. In
         # this branch the email was new, so there's nothing to enumerate.
         return templates.TemplateResponse(
-            "auth/signup.html",
+            request, "auth/signup.html",
             {
                 "request": request,
                 "error": msg,
@@ -328,7 +328,7 @@ def signup(
     except Exception as e:
         print(f"[auth] signup error for {email}: {type(e).__name__}: {e}")
         return templates.TemplateResponse(
-            "auth/signup.html",
+            request, "auth/signup.html",
             {"request": request, "error": "Something went wrong. Please try again.", "username": username, "email": email},
             status_code=500,
         )
@@ -353,7 +353,7 @@ def logout(request: Request):
 def forgot_password_page(request: Request):
     """Display forgot password page"""
     return templates.TemplateResponse(
-        "auth/forgot_password.html",
+        request, "auth/forgot_password.html",
         {"request": request}
     )
 
@@ -376,7 +376,7 @@ def forgot_password(
     ip = _get_client_ip(request)
     if not pg_rate_limit("forgot_password", ip, _FP_LIMIT, _FP_WINDOW):
         return templates.TemplateResponse(
-            "auth/forgot_password.html",
+            request, "auth/forgot_password.html",
             {
                 "request": request,
                 "error": "Too many attempts. Please wait 15 minutes before trying again.",
@@ -387,7 +387,7 @@ def forgot_password(
 
     def _fail(message, code=400):
         return templates.TemplateResponse(
-            "auth/forgot_password.html",
+            request, "auth/forgot_password.html",
             {"request": request, "error": message, "email": email},
             status_code=code,
         )
@@ -413,7 +413,7 @@ def forgot_password(
     # The code is spent. Show its replacement once — without one, a single
     # reset would leave the account with no way back in.
     return templates.TemplateResponse(
-        "auth/recovery_code.html",
+        request, "auth/recovery_code.html",
         {
             "request": request,
             "email": email,

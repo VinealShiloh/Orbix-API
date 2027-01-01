@@ -32,7 +32,7 @@ def settings_page(request: Request, user=Depends(require_auth)):
     """Account settings — profile info, change password, danger zone."""
     account = AuthService.get_user_by_id(user["id"])
     return templates.TemplateResponse(
-        "settings/index.html",
+        request, "settings/index.html",
         {
             "request": request,
             "user": user,

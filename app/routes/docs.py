@@ -23,7 +23,7 @@ def docs_page(request: Request):
         user = require_auth(request)
 
         return templates.TemplateResponse(
-            "docs/index.html",
+            request, "docs/index.html",
             {"request": request, "user": user}
         )
 
